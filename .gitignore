@@ -1,0 +1,31 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+
+# Pipeline outputs, DB & logs
+output/
+data/
+*.db
+*.db-shm
+*.db-wal
+*.log
+*.jsonl
+breakdown.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="35%" r="75%">
+      <stop offset="0%" stop-color="#193158"/>
+      <stop offset="100%" stop-color="#0B1424"/>
+    </radialGradient>
+    <radialGradient id="glassOrb" cx="35%" cy="25%" r="72%">
+      <stop offset="0%" stop-color="#4B74B5" stop-opacity="0.92"/>
+      <stop offset="52%" stop-color="#27497D" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#152847" stop-opacity="1"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.65"/>
+      <stop offset="40%" stop-color="#8AB4F8" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#E5C865" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F2DC86"/>
+      <stop offset="50%" stop-color="#DDBA4E"/>
+      <stop offset="100%" stop-color="#BC9732"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="orbClip">
+      <circle cx="256" cy="256" r="210"/>
+    </clipPath>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="210" fill="url(#glassOrb)" stroke="url(#rim)" stroke-width="5"/>
+  <!-- Liquid glass caustic bottom glow -->
+  <ellipse cx="290" cy="395" rx="125" ry="44" fill="#6AA0EE" fill-opacity="0.22" clip-path="url(#orbClip)"/>
+  <!-- Tapered gold ticket -->
+  <g transform="translate(0, 6)">
+    <path d="M126 228 L374 196 C356 226 356 274 374 304 L126 272 C142 260 142 240 126 228 Z" fill="url(#gold)"/>
+    <g fill="#1D3863">
+      <rect x="148" y="230" width="10" height="8" rx="1.5" transform="rotate(-7 153 234)"/>
+      <rect x="174" y="226" width="10" height="8" rx="1.5" transform="rotate(-7 179 230)"/>
+      <rect x="200" y="223" width="10" height="8" rx="1.5" transform="rotate(-7 205 227)"/>
+      <rect x="226" y="219" width="10" height="8" rx="1.5" transform="rotate(-7 231 223)"/>
+      <rect x="252" y="216" width="10" height="8" rx="1.5" transform="rotate(-7 257 220)"/>
+      <rect x="278" y="213" width="10" height="8" rx="1.5" transform="rotate(-7 283 217)"/>
+      <rect x="304" y="209" width="10" height="8" rx="1.5" transform="rotate(-7 309 213)"/>
+      <rect x="330" y="206" width="10" height="8" rx="1.5" transform="rotate(-7 335 210)"/>
+
+      <rect x="148" y="264" width="10" height="8" rx="1.5" transform="rotate(7 153 268)"/>
+      <rect x="174" y="268" width="10" height="8" rx="1.5" transform="rotate(7 179 272)"/>
+      <rect x="200" y="271" width="10" height="8" rx="1.5" transform="rotate(7 205 275)"/>
+      <rect x="226" y="275" width="10" height="8" rx="1.5" transform="rotate(7 231 279)"/>
+      <rect x="252" y="278" width="10" height="8" rx="1.5" transform="rotate(7 257 282)"/>
+      <rect x="278" y="281" width="10" height="8" rx="1.5" transform="rotate(7 283 285)"/>
+      <rect x="304" y="285" width="10" height="8" rx="1.5" transform="rotate(7 309 289)"/>
+      <rect x="330" y="288" width="10" height="8" rx="1.5" transform="rotate(7 335 292)"/>
+    </g>
+    <text x="247" y="259" text-anchor="middle" font-family="Arial Narrow, sans-serif" font-size="25" font-weight="700" letter-spacing="2.2" fill="#183058">FELLOW FILMS</text>
+  </g>
+  <!-- Top liquid glass specular arc -->
+  <ellipse cx="222" cy="118" rx="120" ry="52" fill="url(#sheen)" transform="rotate(-14 222 118)" clip-path="url(#orbClip)"/>
+  <path d="M98 166 A184 184 0 0 1 320 76" fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="5" stroke-linecap="round"/>
+</svg>

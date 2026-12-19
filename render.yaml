@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: filmforce-app
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: FILMFORCE_PROVIDER
+        value: gemini
+      - key: FILMFORCE_GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: FILMFORCE_GEMINI_RPM
+        value: "4"
+      - key: FILMFORCE_JSON_LOGS
+        value: "1"
+      - key: FILMFORCE_DB_PATH
+        value: /app/data/filmforce.db
+      - key: GEMINI_API_KEY
+        sync: false

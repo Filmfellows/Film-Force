@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install -e ".[dev,all]"
+      - name: Lint with ruff
+        run: python -m ruff check filmforce workflows evals tests
+      - name: Run unit, integration & API tests
+        run: python -m pytest -v
+      - name: Run offline evals
+        run: python -m evals.run_evals --offline
+      - name: Offline end-to-end CLI smoke test
+        run: python -m workflows.script_to_schedule samples/the_last_reel.fountain --offline --out-dir /tmp/ff_out

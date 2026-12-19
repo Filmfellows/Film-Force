@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0A1322" />
+  <meta name="description" content="FILM FORCE — Fellow Films AI Assistant Director Studio" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="FILM FORCE" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <link rel="apple-touch-icon" href="/static/logo.jpg" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <title>FILM FORCE — Fellow Films Studio</title>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Desktop Sidebar -->
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="brand">
+        <span class="logo-glass-orb lg">
+          <img src="/static/logo.jpg" alt="Fellow Films" class="brand-logo" />
+        </span>
+        <div>
+          <div class="brand-title">FILM FORCE</div>
+          <div class="brand-sub">Fellow Films Studio</div>
+        </div>
+      </div>
+
+      <nav class="side-nav" id="sideNav">
+        <button class="nav-btn active" data-tab="projects" type="button">
+          <span class="nav-ico" aria-hidden="true">▣</span>
+          <span>Projects</span>
+        </button>
+        <button class="nav-btn" data-tab="schedule" type="button">
+          <span class="nav-ico" aria-hidden="true">▤</span>
+          <span>Schedule</span>
+        </button>
+        <button class="nav-btn" data-tab="breakdowns" type="button">
+          <span class="nav-ico" aria-hidden="true">☰</span>
+          <span>Breakdowns</span>
+        </button>
+        <button class="nav-btn" data-tab="shots" type="button">
+          <span class="nav-ico" aria-hidden="true">◎</span>
+          <span>Shot Lists</span>
+          <span class="nav-badge" id="pendingBadge" hidden>0</span>
+        </button>
+        <button class="nav-btn" data-tab="budget" type="button">
+          <span class="nav-ico" aria-hidden="true">$</span>
+          <span>Budget &amp; Calls</span>
+        </button>
+        <button class="nav-btn" data-tab="chief" type="button">
+          <span class="nav-ico" aria-hidden="true">✦</span>
+          <span>Chief AD</span>
+        </button>
+        <button class="nav-btn" data-tab="studio" type="button">
+          <span class="nav-ico" aria-hidden="true">⚙</span>
+          <span>Studio</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer" id="serverStatus">
+        <span class="dot"></span>
+        <span>Connecting...</span>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="logo-glass-orb sm topbar-logo">
+            <img src="/static/logo.jpg" alt="Fellow Films" />
+          </span>
+          <div>
+            <div class="topbar-title" id="pageTitle">Projects</div>
+            <div class="topbar-sub" id="activeProjectLabel">No project selected</div>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-secondary btn-sm" id="installBtn" type="button" hidden>Install App</button>
+          <button class="icon-btn mobile-studio-btn" data-tab="studio" type="button" aria-label="Studio &amp; Telemetry" title="Studio &amp; Telemetry">⚙</button>
+          <button class="btn btn-primary btn-sm" id="newProjectTopBtn" type="button">+ New Script</button>
+        </div>
+      </header>
+
+      <!-- Live Job Progress Banner -->
+      <div class="job-banner" id="jobBanner" hidden role="status" aria-live="polite">
+        <div class="job-row">
+          <span class="job-stage" id="jobStage">Working...</span>
+          <span class="job-pct" id="jobPct">0%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="jobProgressFill"></div>
+        </div>
+        <div class="job-msg" id="jobMsg"></div>
+      </div>
+
+      <main class="main-content" id="mainContent">
+        <div class="empty-state">
+          <p>Loading FILM FORCE studio...</p>
+        </div>
+      </main>
+    </div>
+
+    <!-- Mobile Bottom Tab Bar -->
+    <nav class="bottom-nav" id="bottomNav" aria-label="Mobile navigation">
+      <button class="tab-btn active" data-tab="projects" type="button">
+        <span class="tab-ico" aria-hidden="true">▣</span>
+        <span>Projects</span>
+      </button>
+      <button class="tab-btn" data-tab="schedule" type="button">
+        <span class="tab-ico" aria-hidden="true">▤</span>
+        <span>Schedule</span>
+      </button>
+      <button class="tab-btn" data-tab="breakdowns" type="button">
+        <span class="tab-ico" aria-hidden="true">☰</span>
+        <span>Scenes</span>
+      </button>
+      <button class="tab-btn" data-tab="shots" type="button">
+        <span class="tab-ico" aria-hidden="true">◎</span>
+        <span>Shots</span>
+        <span class="tab-dot" id="mobilePendingDot" hidden></span>
+      </button>
+      <button class="tab-btn" data-tab="budget" type="button">
+        <span class="tab-ico" aria-hidden="true">$</span>
+        <span>Budget</span>
+      </button>
+      <button class="tab-btn" data-tab="chief" type="button">
+        <span class="tab-ico" aria-hidden="true">✦</span>
+        <span>Chief AD</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Upload / Create Modal -->
+  <div class="modal-backdrop" id="createModal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-header">
+        <h2 id="modalTitle">New Production</h2>
+        <button class="icon-btn" id="closeModalBtn" type="button" aria-label="Close">✕</button>
+      </div>
+      <form id="uploadForm" class="form-stack">
+        <label class="field">
+          <span>Screenplay file (<code>.fountain</code>, <code>.fdx</code>, or <code>.pdf</code> — max 5 MB)</span>
+          <input type="file" id="scriptFileInput" accept=".fountain,.fdx,.pdf" />
+        </label>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>Mode</span>
+            <select id="modeSelect">
+              <option value="offline">Offline heuristic (instant, free)</option>
+              <option value="live">AI live run (uses server API key)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Provider</span>
+            <select id="providerSelect">
+              <option value="gemini">Google Gemini</option>
+              <option value="anthropic">Anthropic Claude</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Director visual style notes</span>
+          <input type="text" id="styleInput" placeholder="handheld, warm tungsten, 35mm grain" maxlength="500" />
+        </label>
+
+        <label class="field">
+          <span>Cast unavailability (optional)</span>
+          <input type="text" id="unavailInput" placeholder="MAYA:1,2; MARCUS:4" maxlength="500" />
+        </label>
+
+        <label class="check-row">
+          <input type="checkbox" id="splitCheck" checked />
+          <span>Automatically split long scenes across days (e.g. dawn windows)</span>
+        </label>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="loadDemoBtn">Use Sample: The Last Reel</button>
+          <button type="submit" class="btn btn-primary" id="submitUploadBtn">Run Pipeline</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

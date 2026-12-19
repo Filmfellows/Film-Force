@@ -1,0 +1,31 @@
+{
+  "name": "FILM FORCE — Fellow Films Studio",
+  "short_name": "FILM FORCE",
+  "description": "Minimalist AI assistant-director studio for filmmakers: breakdowns, shot lists, approvals, and stripboard scheduling.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0A1322",
+  "theme_color": "#0A1322",
+  "categories": ["productivity", "photo", "entertainment"],
+  "icons": [
+    {
+      "src": "/static/logo.jpg",
+      "sizes": "1024x1024",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

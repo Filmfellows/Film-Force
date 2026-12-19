@@ -1,0 +1,39 @@
+# FILM FORCE default configuration (overridden by environment variables / CLI flags)
+provider: gemini
+prompts:
+  breakdown: breakdown_v2
+  shotlist: shotlist_v2
+
+scheduling:
+  caps_minutes:
+    day: 600
+    night: 600
+    magic: 120
+  move_minutes: 60
+  split_long_scenes: true
+  time_limit_seconds: 15.0
+
+limits:
+  timeout_seconds: 60
+  max_retries: 3
+  max_calls_per_run: 100
+  max_tokens_per_run: 500000
+  gemini_rpm: 4
+
+# Approximate USD per 1M tokens (override as pricing updates)
+pricing_usd_per_1m:
+  gemini-2.5-flash:
+    input: 0.30
+    output: 2.50
+  gemini-2.5-pro:
+    input: 1.25
+    output: 10.00
+  claude-haiku-5-5:
+    input: 0.80
+    output: 4.00
+  claude-sonnet-5-5:
+    input: 3.00
+    output: 15.00
+  claude-opus-5-5:
+    input: 15.00
+    output: 75.00
