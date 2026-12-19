@@ -1,3 +1,5 @@
+import { mountObsidianGraph } from "/static/graph.js";
+
 const state = {
   tab: "projects",
   health: null,
@@ -6,11 +8,16 @@ const state = {
   activeProject: null,
   pollingTimer: null,
   deferredInstall: null,
+  graphCtrl: null,
+  graphFilters: { film: true, scene: true, character: true, location: true, sfx: true },
+  graphLabels: true,
+  graphPaused: false,
 };
 
 const LIGHT_CAPS = { day: 600, magic: 120, night: 600 };
 const TAB_TITLES = {
   projects: "Projects",
+  graph: "Story Graph",
   schedule: "Stripboard Schedule",
   breakdowns: "Scene Breakdowns",
   shots: "Shot Lists & Approvals",
@@ -580,12 +587,120 @@ function renderStudio() {
   `;
 }
 
+function renderGraphView() {
+  const p = state.activeProject;
+  if (!p) return renderNoProject();
+  const f = state.graphFilters;
+  return `
+    <div class="graph-workspace">
+      <div class="graph-toolbar">
+        <div class="chip-row">
+          <button class="graph-chip ${f.scene ? "on" : ""}" data-gfilter="scene" type="button"><span class="sw" style="background:#E5C65D"></span>Scenes</button>
+          <button class="graph-chip ${f.character ? "on" : ""}" data-gfilter="character" type="button"><span class="sw" style="background:#C9D6EE"></span>Cast</button>
+          <button class="graph-chip ${f.location ? "on" : ""}" data-gfilter="location" type="button"><span class="sw" style="background:#5AB8B4"></span>Locations</button>
+          <button class="graph-chip ${f.sfx ? "on" : ""}" data-gfilter="sfx" type="button"><span class="sw" style="background:#EC8B88"></span>SFX / Vehicles</button>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-secondary btn-sm" id="gLabelsBtn" type="button">${state.graphLabels ? "Hide Labels" : "Show Labels"}</button>
+          <button class="btn btn-secondary btn-sm" id="gPauseBtn" type="button">${state.graphPaused ? "Resume" : "Freeze"}</button>
+          <button class="btn btn-secondary btn-sm" id="gRecenterBtn" type="button">Re-center</button>
+        </div>
+      </div>
+
+      <div class="graph-stage">
+        <canvas class="graph-canvas" id="obsidianGraphCanvas" aria-label="Interactive story graph"></canvas>
+        <div class="graph-inspector" id="graphInspector" hidden></div>
+        <div class="graph-hint">Drag nodes • Scroll to zoom • Hover or tap to illuminate connections</div>
+      </div>
+    </div>
+  `;
+}
+
+function mountGraphIfActive() {
+  const canvas = document.getElementById("obsidianGraphCanvas");
+  const inspector = document.getElementById("graphInspector");
+  if (!canvas || !state.activeProject) return;
+
+  state.graphCtrl = mountObsidianGraph(canvas, state.activeProject, {
+    filters: { ...state.graphFilters },
+    onSelect(node) {
+      if (!inspector) return;
+      if (!node || !node.meta) {
+        inspector.hidden = true;
+        inspector.innerHTML = "";
+        return;
+      }
+      const details = (node.meta.details || [])
+        .map((line) => `<div class="kv-line">${esc(line)}</div>`)
+        .join("");
+      const jumpBtn = node.meta.sceneNumber
+        ? `<div class="btn-group" style="margin-top:4px;">
+             <button class="btn btn-primary btn-sm" data-action="graph-to-shots" type="button">Shot List</button>
+             <button class="btn btn-secondary btn-sm" data-action="graph-ask-chief" data-scene="${esc(node.meta.sceneNumber)}" type="button">Ask Chief AD</button>
+           </div>`
+        : "";
+      inspector.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+          <div>
+            <div style="font-weight:600;font-size:0.92rem;color:var(--text);">${esc(node.meta.title)}</div>
+            <div class="card-sub">${esc(node.meta.subtitle)}</div>
+          </div>
+          <button class="icon-btn" id="closeInspectorBtn" type="button" style="width:28px;height:28px;font-size:0.9rem;">✕</button>
+        </div>
+        ${details}
+        ${jumpBtn}
+      `;
+      inspector.hidden = false;
+      const closeBtn = document.getElementById("closeInspectorBtn");
+      if (closeBtn) closeBtn.onclick = () => { inspector.hidden = true; };
+    },
+  });
+  state.graphCtrl.setLabels(state.graphLabels);
+  state.graphCtrl.setPaused(state.graphPaused);
+
+  document.querySelectorAll("[data-gfilter]").forEach((btn) => {
+    btn.onclick = () => {
+      const k = btn.dataset.gfilter;
+      state.graphFilters[k] = !state.graphFilters[k];
+      btn.classList.toggle("on", state.graphFilters[k]);
+      state.graphCtrl?.setFilter(k, state.graphFilters[k]);
+    };
+  });
+
+  const lblBtn = document.getElementById("gLabelsBtn");
+  if (lblBtn) {
+    lblBtn.onclick = () => {
+      state.graphLabels = !state.graphLabels;
+      lblBtn.textContent = state.graphLabels ? "Hide Labels" : "Show Labels";
+      state.graphCtrl?.setLabels(state.graphLabels);
+    };
+  }
+  const pauseBtn = document.getElementById("gPauseBtn");
+  if (pauseBtn) {
+    pauseBtn.onclick = () => {
+      state.graphPaused = !state.graphPaused;
+      pauseBtn.textContent = state.graphPaused ? "Resume" : "Freeze";
+      state.graphCtrl?.setPaused(state.graphPaused);
+    };
+  }
+  const recBtn = document.getElementById("gRecenterBtn");
+  if (recBtn) recBtn.onclick = () => state.graphCtrl?.recenter();
+}
+
 function render() {
+  if (state.graphCtrl) {
+    state.graphCtrl.dispose();
+    state.graphCtrl = null;
+  }
   updateChrome();
   const root = document.getElementById("mainContent");
   switch (state.tab) {
     case "projects":
       root.innerHTML = renderProjects();
+      break;
+    case "graph":
+      root.innerHTML = renderGraphView();
+      mountGraphIfActive();
       break;
     case "schedule":
       root.innerHTML = renderSchedule();
@@ -878,6 +993,17 @@ function bindEvents() {
       openModal();
     } else if (action === "replay-intro") {
       playIntro(true);
+    } else if (action === "graph-to-shots") {
+      state.tab = "shots";
+      render();
+    } else if (action === "graph-ask-chief") {
+      state.tab = "chief";
+      render();
+      const inp = document.getElementById("chiefInput");
+      if (inp) {
+        inp.value = `Tell me about scene ${btn.dataset.scene}`;
+        inp.focus();
+      }
     } else if (action === "quick-demo") {
       runDemo({ offline: true });
     } else if (action === "open-project") {

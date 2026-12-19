@@ -1,9 +1,10 @@
-const CACHE_NAME = "filmforce-shell-v5";
+const CACHE_NAME = "filmforce-shell-v7";
 const SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
   "/static/styles.css",
   "/static/app.js",
+  "/static/graph.js",
   "/static/icon.svg",
   "/static/logo.jpg"
 ];
