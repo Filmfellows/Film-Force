@@ -1,6 +1,7 @@
 const state = {
   tab: "projects",
   health: null,
+  presets: [],
   projects: [],
   activeProject: null,
   pollingTimer: null,
@@ -388,6 +389,10 @@ function renderBudget() {
   const b = p.budget || {};
   const rc = p.rate_card || {};
   const cur = b.currency || "USD";
+  const activeCountry = rc.country || b.country || "US";
+  const presetOpts = (state.presets.length ? state.presets : [{ code: "US", name: "United States", currency: "USD" }])
+    .map((pr) => `<option value="${esc(pr.code)}" ${pr.code === activeCountry ? "selected" : ""}>${esc(pr.name)} (${esc(pr.currency)})</option>`)
+    .join("");
 
   const rows = (b.line_items || []).map((it) => `
     <tr>
@@ -411,6 +416,16 @@ function renderBudget() {
   `).join("");
 
   return `
+    <div class="inline-panel">
+      <div class="country-row" style="justify-content:space-between;">
+        <div>
+          <strong style="font-size:0.9rem;">Production Country &amp; Market Rates</strong>
+          <div class="card-sub">Switch country to load realistic baseline crew, cast, equipment &amp; currency rates.</div>
+        </div>
+        <select class="country-select" id="countryPresetSelect" aria-label="Production country">${presetOpts}</select>
+      </div>
+    </div>
+
     <div class="kpi-grid">
       <div class="kpi-card"><div class="kpi-label">Grand Total</div><div class="kpi-value" style="color:${b.over_cap ? "var(--danger)" : "var(--gold)"};">${esc(fmtMoney(b.grand_total, cur))}</div></div>
       <div class="kpi-card"><div class="kpi-label">Subtotal</div><div class="kpi-value">${esc(fmtMoney(b.subtotal, cur))}</div></div>
@@ -482,7 +497,7 @@ function renderChiefAD() {
           : "";
         return `<div class="bubble ${m.role === "user" ? "user" : "assistant"}">${esc(m.text)}${acts}</div>`;
       }).join("")
-    : `<div class="bubble assistant">Ready, Director. Ask about conflicts, safety, or budget — or give an order like <em>"Mark Maya unavailable on day 1"</em>, <em>"Approve scene 2"</em>, or <em>"Set contingency to 15%"</em>.</div>`;
+    : `<div class="bubble assistant">Ready, Director. I have the full script, breakdown, schedule, and country budget in front of me. Brainstorm ideas, rethink a scene, write a logline, or give an order like <em>"Switch country to India"</em>, <em>"Mark Maya unavailable on day 1"</em>, or <em>"Approve scene 2"</em>.</div>`;
 
   const conflictBox = conflicts.length
     ? `<div class="alert-box"><strong>Active Conflicts &amp; Watchlist (${conflicts.length})</strong><ul style="margin:6px 0 0;padding-left:18px;">${conflicts.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></div>`
@@ -497,17 +512,20 @@ function renderChiefAD() {
     <div class="chat-shell">
       <div class="chat-feed" id="chatFeed">${bubbles}</div>
       <div class="chip-row">
+        <button class="chip-btn" data-prompt="Brainstorm fresh creative ideas for this script" type="button">Brainstorm</button>
+        <button class="chip-btn" data-prompt="How can we save money on this shoot?" type="button">Save money</button>
+        <button class="chip-btn" data-prompt="Suggest visual style, lenses, and lighting" type="button">Visual style</button>
+        <button class="chip-btn" data-prompt="Pitch a logline and trailer hook" type="button">Logline &amp; pitch</button>
         <button class="chip-btn" data-prompt="What conflicts need attention?" type="button">Conflicts</button>
-        <button class="chip-btn" data-prompt="What is our current budget?" type="button">Budget</button>
+        <button class="chip-btn" data-prompt="Switch country to India" type="button">India (INR)</button>
         <button class="chip-btn" data-prompt="Show safety checklist" type="button">Safety</button>
         <button class="chip-btn" data-prompt="Mark Maya unavailable on day 1" type="button">Maya off Day 1</button>
-        <button class="chip-btn" data-prompt="Set contingency to 15%" type="button">15% Contingency</button>
       </div>
       <form id="chiefChatForm" class="chat-composer">
-        <input class="chat-input" id="chiefInput" type="text" placeholder="Talk to Chief AD..." maxlength="1000" required />
+        <input class="chat-input" id="chiefInput" type="text" placeholder="Brainstorm ideas, ask about any scene, or give an order..." maxlength="1000" required />
         <select id="chiefMode" class="approval-note" style="flex:0 0 auto;min-width:128px;">
-          <option value="offline">Offline AD</option>
           ${geminiReady ? `<option value="live">Gemini Live</option>` : ""}
+          <option value="offline">Offline AD</option>
         </select>
         <button class="btn btn-primary" type="submit">Send</button>
       </form>
@@ -537,6 +555,7 @@ function renderStudio() {
         <h3 class="card-title">Mobile & Desktop Install</h3>
         <p class="kv-line">FILM FORCE is packaged as an installable <strong>Progressive Web App (PWA)</strong>. On Android Chrome or iOS Safari, open this URL and tap <strong>Add to Home Screen</strong> for a full-screen mobile app experience with offline app-shell caching.</p>
         <p class="kv-line">Desktop Chrome/Edge users can click <strong>Install App</strong> in the top bar when available.</p>
+        <div><button class="btn btn-secondary btn-sm" data-action="replay-intro" type="button">Replay Opening Intro</button></div>
       </article>
 
       <article class="card">
@@ -616,12 +635,32 @@ function bindDynamicForms() {
     });
   }
 
+  const countrySel = document.getElementById("countryPresetSelect");
+  if (countrySel && state.activeProject) {
+    countrySel.addEventListener("change", async () => {
+      const pr = state.presets.find((x) => x.code === countrySel.value);
+      if (!pr) return;
+      try {
+        state.activeProject = await apiJson(`/api/projects/${state.activeProject.id}/budget/rates`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...pr.rates, budget_cap: null }),
+        });
+        render();
+        toast(`Switched budget rates to ${pr.name} (${pr.currency}).`, "ok");
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    });
+  }
+
   const rateForm = document.getElementById("rateCardForm");
   if (rateForm && state.activeProject) {
     rateForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const capVal = document.getElementById("rcCap").value.trim();
       const payload = {
+        country: (state.activeProject.rate_card && state.activeProject.rate_card.country) || "US",
         currency: (state.activeProject.rate_card && state.activeProject.rate_card.currency) || "USD",
         cast_day_rate: Number(document.getElementById("rcCast").value || 0),
         extra_day_rate: Number(document.getElementById("rcExtra").value || 0),
@@ -837,6 +876,8 @@ function bindEvents() {
     const action = btn.dataset.action;
     if (action === "open-modal") {
       openModal();
+    } else if (action === "replay-intro") {
+      playIntro(true);
     } else if (action === "quick-demo") {
       runDemo({ offline: true });
     } else if (action === "open-project") {
@@ -894,12 +935,41 @@ function bindEvents() {
   });
 }
 
+function playIntro(force = false) {
+  const overlay = document.getElementById("introOverlay");
+  if (!overlay) return;
+  if (!force && sessionStorage.getItem("ff_intro_seen") === "1") return;
+  sessionStorage.setItem("ff_intro_seen", "1");
+
+  overlay.classList.remove("leaving");
+  overlay.hidden = false;
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    overlay.classList.add("leaving");
+    setTimeout(() => {
+      overlay.hidden = true;
+      overlay.classList.remove("leaving");
+    }, 560);
+  };
+  overlay.onclick = finish;
+  const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  setTimeout(finish, reduced ? 900 : 1950);
+}
+
 async function init() {
+  playIntro(false);
   bindEvents();
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
   await refreshHealth();
+  try {
+    state.presets = await apiJson("/api/budget/presets");
+  } catch {
+    state.presets = [];
+  }
   try {
     await refreshProjects();
   } catch (err) {

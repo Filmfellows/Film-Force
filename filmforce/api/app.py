@@ -42,6 +42,7 @@ from filmforce.api.service import (
 )
 from filmforce.db.store import ProjectStore
 from filmforce.schemas.budget import RateCard
+from filmforce.tools.budget.calculator import list_country_presets
 from filmforce.tools.exporters.callsheet import render_callsheet_html
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -196,6 +197,10 @@ def create_app(
         return enrich_project(updated)  # type: ignore[arg-type]
 
     # ---- Budget & Rate Card ----------------------------------------------
+    @app.get("/api/budget/presets")
+    def get_budget_presets() -> list[dict]:
+        return list_country_presets()
+
     @app.put("/api/projects/{project_id}/budget/rates", response_model=ProjectDetail)
     def update_budget_rates(project_id: str, body: RateCard) -> dict:
         updated = store.update_rate_card(project_id, body.model_dump())

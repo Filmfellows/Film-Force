@@ -54,3 +54,28 @@ def test_chief_ad_chat_executes_commands_and_logs_decisions(tmp_path: Path):
     )
     assert r5.status_code == 200
     assert r5.json()["project"]["unavailable"] == {}
+
+    # Brainstorm ideas across the script
+    r6 = client.post(
+        f"/api/projects/{pid}/chat",
+        json={"message": "Brainstorm fresh creative ideas for this script", "offline": True},
+    )
+    assert r6.status_code == 200
+    assert "THE LAST REEL" in r6.json()["reply"]
+
+    # Scene-specific deep dive
+    r7 = client.post(
+        f"/api/projects/{pid}/chat",
+        json={"message": "Tell me about scene 6", "offline": True},
+    )
+    assert r7.status_code == 200
+    assert "PROJECTION BOOTH" in r7.json()["reply"]
+
+    # Switch budget country via Chief AD
+    r8 = client.post(
+        f"/api/projects/{pid}/chat",
+        json={"message": "Switch country to India", "offline": True},
+    )
+    assert r8.status_code == 200
+    assert r8.json()["project"]["rate_card"]["country"] == "IN"
+    assert r8.json()["project"]["budget"]["currency"] == "INR"

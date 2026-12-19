@@ -21,7 +21,11 @@ from filmforce.schemas.budget import RateCard
 from filmforce.schemas.scene import ScriptDoc
 from filmforce.schemas.schedule import Schedule
 from filmforce.schemas.shot import SceneShotList
-from filmforce.tools.budget.calculator import estimate_budget
+from filmforce.tools.budget.calculator import (
+    COUNTRY_PRESETS,
+    estimate_budget,
+    rate_card_for_country,
+)
 from filmforce.tools.exporters.schedule_export import schedule_to_markdown
 from filmforce.tools.scheduling.ortools_solver import build_schedule, cp_model
 from filmforce.tools.script_parsers import parse_script
@@ -300,6 +304,16 @@ def execute_chief_ad_turn(
                 summary = f"Budget cap set to {rate_card.currency} {rate_card.budget_cap:,.2f}."
                 executed.append(summary)
                 decision_entries.append({"ts": now, "action": act.type, "summary": summary})
+        elif act.type == "set_country" and act.country:
+            try:
+                rate_card = rate_card_for_country(act.country, preserve_cap=None)
+                rate_changed = True
+                cname = COUNTRY_PRESETS[rate_card.country]["name"]
+                summary = f"Switched budget country to {cname} ({rate_card.currency})."
+                executed.append(summary)
+                decision_entries.append({"ts": now, "action": act.type, "summary": summary})
+            except ValueError:
+                executed.append(f"Skipped: unsupported country '{act.country}'.")
 
     if need_reschedule:
         fresh = store.get_project(project_id)

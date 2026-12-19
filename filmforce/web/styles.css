@@ -435,6 +435,159 @@ code, .mono {
 }
 .decision-item:last-child { border-bottom: 0; }
 
+/* Cinematic Liquid-Glass Opening Intro */
+.intro-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(680px 520px at 50% 42%, rgba(56, 102, 173, 0.38), transparent 68%),
+    linear-gradient(165deg, #0C1A30 0%, #070E1A 70%);
+  cursor: pointer;
+  opacity: 1;
+  transition: opacity 0.55s ease, visibility 0.55s ease;
+}
+
+.intro-overlay.leaving {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.intro-ambient {
+  position: absolute;
+  width: 320px;
+  height: 320px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(223, 192, 91, 0.14), rgba(56, 102, 173, 0.22) 45%, transparent 72%);
+  filter: blur(26px);
+  animation: introPulse 2s ease-out forwards;
+}
+
+.intro-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  z-index: 1;
+}
+
+.intro-orb {
+  width: 132px;
+  height: 132px;
+  margin-bottom: 24px;
+  box-shadow:
+    0 24px 64px rgba(3, 8, 18, 0.72),
+    0 0 60px rgba(71, 121, 199, 0.42),
+    inset 0 2px 3px rgba(255, 255, 255, 0.65),
+    inset 0 -8px 18px rgba(124, 164, 236, 0.32),
+    0 0 0 1px rgba(255, 255, 255, 0.26);
+  animation: introOrbIn 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.intro-sheen {
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.52) 48%, transparent 62%);
+  transform: translateX(-110%);
+  animation: introSheenSweep 1.15s ease-out 0.35s forwards;
+  pointer-events: none;
+}
+
+.intro-title {
+  font-size: 1.65rem;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  color: var(--text);
+  padding-left: 0.28em;
+  opacity: 0;
+  animation: introTextUp 0.65s ease-out 0.32s forwards;
+}
+
+.intro-rule {
+  height: 1.5px;
+  width: 0;
+  margin: 12px 0 10px;
+  background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  animation: introRuleGrow 0.75s ease-out 0.55s forwards;
+}
+
+.intro-sub {
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--gold);
+  padding-left: 0.22em;
+  opacity: 0;
+  animation: introTextUp 0.65s ease-out 0.62s forwards;
+}
+
+.intro-skip {
+  position: absolute;
+  bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(143, 163, 196, 0.62);
+}
+
+@keyframes introOrbIn {
+  from { opacity: 0; transform: scale(0.8) translateY(12px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes introSheenSweep {
+  to { transform: translateX(110%); }
+}
+
+@keyframes introTextUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes introRuleGrow {
+  to { width: 168px; }
+}
+
+@keyframes introPulse {
+  0% { opacity: 0.2; transform: scale(0.8); }
+  100% { opacity: 1; transform: scale(1.2); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro-orb, .intro-sheen, .intro-title, .intro-rule, .intro-sub, .intro-ambient {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    width: auto !important;
+  }
+}
+
+.country-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.country-select {
+  min-height: 40px;
+  min-width: 210px;
+  background: rgba(9, 17, 31, 0.62);
+  border: 1px solid rgba(223, 192, 91, 0.34);
+  border-radius: 999px;
+  color: var(--text);
+  padding: 6px 14px;
+  font-size: 0.85rem;
+  outline: none;
+}
+
 .main-content {
   padding: 26px 28px 56px;
   max-width: 1160px;

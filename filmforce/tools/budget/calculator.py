@@ -1,9 +1,231 @@
-"""Deterministic production budget calculator using an editable RateCard."""
+"""Deterministic production budget calculator with country-specific rate cards.
+
+Note: baseline indie/short-film rates are rough starting estimates only; line producers
+should adjust individual figures on the editable rate card for their market and union tier.
+"""
 from __future__ import annotations
+
+from typing import Any
 
 from filmforce.schemas.breakdown import SceneBreakdown
 from filmforce.schemas.budget import BudgetEstimate, BudgetLineItem, RateCard
 from filmforce.schemas.schedule import Schedule
+
+COUNTRY_PRESETS: dict[str, dict[str, Any]] = {
+    "US": {
+        "name": "United States",
+        "currency": "USD",
+        "symbol": "$",
+        "rates": {
+            "country": "US",
+            "currency": "USD",
+            "cast_day_rate": 600.0,
+            "extra_day_rate": 150.0,
+            "crew_day_rate": 2800.0,
+            "equipment_day_rate": 1200.0,
+            "location_day_rate": 900.0,
+            "company_move_fee": 350.0,
+            "sfx_scene_fee": 750.0,
+            "stunt_safety_fee": 1000.0,
+            "magic_hour_premium_pct": 15.0,
+            "contingency_pct": 10.0,
+        },
+    },
+    "IN": {
+        "name": "India",
+        "currency": "INR",
+        "symbol": "₹",
+        "rates": {
+            "country": "IN",
+            "currency": "INR",
+            "cast_day_rate": 15000.0,
+            "extra_day_rate": 1500.0,
+            "crew_day_rate": 65000.0,
+            "equipment_day_rate": 40000.0,
+            "location_day_rate": 25000.0,
+            "company_move_fee": 8000.0,
+            "sfx_scene_fee": 18000.0,
+            "stunt_safety_fee": 22000.0,
+            "magic_hour_premium_pct": 15.0,
+            "contingency_pct": 12.0,
+        },
+    },
+    "GB": {
+        "name": "United Kingdom",
+        "currency": "GBP",
+        "symbol": "£",
+        "rates": {
+            "country": "GB",
+            "currency": "GBP",
+            "cast_day_rate": 480.0,
+            "extra_day_rate": 125.0,
+            "crew_day_rate": 2300.0,
+            "equipment_day_rate": 980.0,
+            "location_day_rate": 750.0,
+            "company_move_fee": 290.0,
+            "sfx_scene_fee": 620.0,
+            "stunt_safety_fee": 820.0,
+            "magic_hour_premium_pct": 15.0,
+            "contingency_pct": 10.0,
+        },
+    },
+    "SG": {
+        "name": "Singapore",
+        "currency": "SGD",
+        "symbol": "S$",
+        "rates": {
+            "country": "SG",
+            "currency": "SGD",
+            "cast_day_rate": 700.0,
+            "extra_day_rate": 160.0,
+            "crew_day_rate": 3200.0,
+            "equipment_day_rate": 1500.0,
+            "location_day_rate": 1100.0,
+            "company_move_fee": 400.0,
+            "sfx_scene_fee": 900.0,
+            "stunt_safety_fee": 1150.0,
+            "magic_hour_premium_pct": 15.0,
+            "contingency_pct": 10.0,
+        },
+    },
+    "CA": {
+        "name": "Canada",
+        "currency": "CAD",
+        "symbol": "C$",
+        "rates": {
+            "country": "CA",
+            "currency": "CAD",
+            "cast_day_rate": 750.0,
+            "extra_day_rate": 180.0,
+            "crew_day_rate": 3400.0,
+            "equipment_day_rate": 1450.0,
+            "location_day_rate": 1050.0,
+            "company_move_fee": 420.0,
+            "sfx_scene_fee": 900.0,
+            "stunt_safety_fee": 1200.0,
+            "magic_hour_premium_pct": 15.0,
+            "contingency_pct": 10.0,
+        },
+    },
+    "AU": {
+        "name": "Australia",
+        "currency": "AUD",
+        "symbol": "A$",
+        "rates": {
+            "country": "AU",
+            "currency": "AUD",
+            "cast_day_rate": 850.0,
+            "extra_day_rate": 210.0,
+            "crew_day_rate": 3900.0,
+            "equipment_day_rate": 1650.0,
+            "location_day_rate": 1200.0,
+            "company_move_fee": 480.0,
+            "sfx_scene_fee": 1000.0,
+            "stunt_safety_fee": 1350.0,
+            "magic_hour_premium_pct": 15.0,
+            "contingency_pct": 10.0,
+        },
+    },
+    "EU": {
+        "name": "Europe (Eurozone)",
+        "currency": "EUR",
+        "symbol": "€",
+        "rates": {
+            "country": "EU",
+            "currency": "EUR",
+            "cast_day_rate": 520.0,
+            "extra_day_rate": 130.0,
+            "crew_day_rate": 2500.0,
+            "equipment_day_rate": 1050.0,
+            "location_day_rate": 800.0,
+            "company_move_fee": 310.0,
+            "sfx_scene_fee": 680.0,
+            "stunt_safety_fee": 880.0,
+            "magic_hour_premium_pct": 15.0,
+            "contingency_pct": 10.0,
+        },
+    },
+    "JP": {
+        "name": "Japan",
+        "currency": "JPY",
+        "symbol": "¥",
+        "rates": {
+            "country": "JP",
+            "currency": "JPY",
+            "cast_day_rate": 75000.0,
+            "extra_day_rate": 16000.0,
+            "crew_day_rate": 360000.0,
+            "equipment_day_rate": 170000.0,
+            "location_day_rate": 120000.0,
+            "company_move_fee": 45000.0,
+            "sfx_scene_fee": 95000.0,
+            "stunt_safety_fee": 130000.0,
+            "magic_hour_premium_pct": 15.0,
+            "contingency_pct": 10.0,
+        },
+    },
+}
+
+_COUNTRY_ALIASES = {
+    "united states": "US",
+    "usa": "US",
+    "u.s.": "US",
+    "america": "US",
+    "india": "IN",
+    "inr": "IN",
+    "rupee": "IN",
+    "rupees": "IN",
+    "united kingdom": "GB",
+    "uk": "GB",
+    "britain": "GB",
+    "england": "GB",
+    "gbp": "GB",
+    "singapore": "SG",
+    "sgd": "SG",
+    "canada": "CA",
+    "cad": "CA",
+    "australia": "AU",
+    "aud": "AU",
+    "europe": "EU",
+    "euro": "EU",
+    "eur": "EU",
+    "eurozone": "EU",
+    "japan": "JP",
+    "jpy": "JP",
+    "yen": "JP",
+}
+
+
+def resolve_country_code(name_or_code: str) -> str | None:
+    raw = (name_or_code or "").strip()
+    if not raw:
+        return None
+    up = raw.upper()
+    if up in COUNTRY_PRESETS:
+        return up
+    return _COUNTRY_ALIASES.get(raw.lower())
+
+
+def rate_card_for_country(country_code: str, *, preserve_cap: float | None = None) -> RateCard:
+    code = resolve_country_code(country_code)
+    if not code:
+        raise ValueError(f"Unsupported country preset '{country_code}'. Supported: {', '.join(COUNTRY_PRESETS)}.")
+    data = dict(COUNTRY_PRESETS[code]["rates"])
+    data["budget_cap"] = preserve_cap
+    return RateCard.model_validate(data)
+
+
+def list_country_presets() -> list[dict[str, Any]]:
+    return [
+        {
+            "code": code,
+            "name": meta["name"],
+            "currency": meta["currency"],
+            "symbol": meta["symbol"],
+            "rates": meta["rates"],
+        }
+        for code, meta in COUNTRY_PRESETS.items()
+    ]
 
 
 def estimate_budget(
@@ -59,9 +281,11 @@ def estimate_budget(
 
     over_cap = False
     cap_delta = 0.0
+    country_name = COUNTRY_PRESETS.get(rc.country, {}).get("name", rc.country)
     notes: list[str] = [
-        "All totals are calculated deterministically in Python from your rate card.",
-        "Estimates exclude post-production, music licensing, insurance, and festival fees.",
+        f"Baseline estimate for {country_name} ({rc.currency}); calculated deterministically in Python.",
+        "Adjust individual rates below for local union tiers, city, and crew size.",
+        "Excludes post-production, music licensing, insurance, and festival fees.",
     ]
     if magic_days > 0:
         notes.append(f"Includes magic-hour premium for {magic_days} dawn/dusk shoot day(s).")
@@ -72,6 +296,7 @@ def estimate_budget(
             notes.append(f"ALERT: Estimate exceeds budget cap by {rc.currency} {cap_delta:,.2f}.")
 
     return BudgetEstimate(
+        country=rc.country,
         currency=rc.currency,
         days=days,
         actor_days=actor_days,

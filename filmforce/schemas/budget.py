@@ -1,12 +1,13 @@
-"""Typed schemas for production budgeting, rate cards, and Chief AD chat/decisions."""
+"""Typed schemas for production budgeting, country rate cards, and Chief AD chat/decisions."""
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
 
 class RateCard(BaseModel):
-    """Editable daily/flat production rate card (USD)."""
+    """Editable daily/flat production rate card (country- and currency-aware)."""
 
+    country: str = "US"
     currency: str = "USD"
     cast_day_rate: float = Field(default=600.0, ge=0)
     extra_day_rate: float = Field(default=150.0, ge=0)
@@ -31,6 +32,7 @@ class BudgetLineItem(BaseModel):
 
 
 class BudgetEstimate(BaseModel):
+    country: str = "US"
     currency: str = "USD"
     days: int
     actor_days: int

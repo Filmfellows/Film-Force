@@ -68,3 +68,19 @@ def test_api_budget_rates_and_callsheet(tmp_path: Path):
     assert "Print / Save as PDF" in r_cs.text
 
     assert client.get(f"/api/projects/{pid}/callsheet/99").status_code == 404
+
+
+def test_country_budget_presets_endpoint_and_india_rates(tmp_path: Path):
+    client = TestClient(create_app(db_path=tmp_path / "p.db", sync_jobs=True))
+    presets = client.get("/api/budget/presets").json()
+    codes = {p["code"] for p in presets}
+    assert {"US", "IN", "GB", "SG", "CA", "AU", "EU", "JP"} <= codes
+
+    pid = client.post("/api/projects/demo", json={"offline": True}).json()["project_id"]
+    india = next(p for p in presets if p["code"] == "IN")
+    r = client.put(f"/api/projects/{pid}/budget/rates", json=india["rates"])
+    assert r.status_code == 200
+    body = r.json()
+    assert body["rate_card"]["country"] == "IN"
+    assert body["budget"]["currency"] == "INR"
+    assert body["budget"]["grand_total"] > 0
