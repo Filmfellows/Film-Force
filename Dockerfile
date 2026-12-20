@@ -15,7 +15,7 @@ COPY prompts/ ./prompts/
 COPY samples/ ./samples/
 COPY config/ ./config/
 
-RUN pip install --no-cache-dir -e ".[app,ortools,pdf]" && \
+RUN pip install --no-cache-dir -e ".[app,ortools,pdf,postgres]" && \
     mkdir -p /app/output /app/data && \
     chown -R appuser:appuser /app
 

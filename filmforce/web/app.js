@@ -1,4 +1,5 @@
 import { mountObsidianGraph } from "/static/graph.js";
+import { renderBoardMarkup, renderTaskDetailMarkup } from "/static/board.js";
 
 const state = {
   tab: "projects",
@@ -14,12 +15,21 @@ const state = {
   graphPaused: false,
   chiefMode: null, // "live" | "offline" (auto-picked once health loads)
   chiefBusy: false,
+  authRequired: false,
+  hasUsers: false,
+  user: null,
+  roles: [],
+  authMode: "login",
+  boardData: { tasks: [], activity: [] },
+  boardFilterRole: "all",
+  activeTaskId: null,
 };
 
 const LIGHT_CAPS = { day: 600, magic: 120, night: 600 };
 const TAB_TITLES = {
   projects: "Projects",
   graph: "Story Graph",
+  board: "Board",
   schedule: "Stripboard Schedule",
   breakdowns: "Scene Breakdowns",
   shots: "Shot Lists & Approvals",
@@ -27,6 +37,16 @@ const TAB_TITLES = {
   chief: "Chief AD Orchestrator",
   studio: "Studio & Telemetry",
 };
+
+function can(perm) {
+  if (!state.user) return !state.authRequired;
+  return Array.isArray(state.user.permissions) && state.user.permissions.includes(perm);
+}
+
+function allowedTab(tab) {
+  if (!state.user) return !state.authRequired;
+  return Array.isArray(state.user.tabs) && state.user.tabs.includes(tab);
+}
 
 function esc(val) {
   return String(val ?? "")
@@ -62,6 +82,10 @@ async function apiJson(url, opts = {}) {
       if (data && data.detail) detail = data.detail;
     } catch {
       /* ignore non-json error */
+    }
+    if (res.status === 401 && state.authRequired && !url.startsWith("/api/auth/login")) {
+      state.user = null;
+      showAuthOverlay();
     }
     throw new Error(detail);
   }
@@ -119,6 +143,9 @@ function moveNavGlider() {
 }
 
 function updateChrome() {
+  if (!allowedTab(state.tab)) {
+    state.tab = "projects";
+  }
   document.getElementById("pageTitle").textContent = TAB_TITLES[state.tab] || "FILM FORCE";
   const label = document.getElementById("activeProjectLabel");
   if (state.activeProject) {
@@ -131,11 +158,36 @@ function updateChrome() {
   }
 
   document.querySelectorAll(".nav-btn, .tab-btn, .mobile-studio-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.tab === state.tab);
+    const isAllowed = allowedTab(btn.dataset.tab);
+    btn.hidden = !isAllowed;
+    btn.classList.toggle("active", isAllowed && btn.dataset.tab === state.tab);
   });
   requestAnimationFrame(moveNavGlider);
 
-  const pend = pendingCount();
+  const newTopBtn = document.getElementById("newProjectTopBtn");
+  if (newTopBtn) newTopBtn.hidden = !can("upload");
+
+  const sProf = document.getElementById("sidebarProfileBtn");
+  const tProf = document.getElementById("topbarProfileBtn");
+  if (state.user) {
+    if (sProf) {
+      sProf.hidden = false;
+      document.getElementById("sidebarRoleShort").textContent = state.user.role_short || "USR";
+      document.getElementById("sidebarUserName").textContent = state.user.name || "User";
+      document.getElementById("sidebarRoleLabel").textContent = state.authRequired
+        ? state.user.role_label
+        : `${state.user.role_label} (Local)`;
+    }
+    if (tProf) {
+      tProf.hidden = false;
+      tProf.textContent = state.user.role_short || "USR";
+    }
+  } else {
+    if (sProf) sProf.hidden = true;
+    if (tProf) tProf.hidden = true;
+  }
+
+  const pend = can("view_shots") ? pendingCount() : 0;
   const badge = document.getElementById("pendingBadge");
   const mDot = document.getElementById("mobilePendingDot");
   if (pend > 0) {
@@ -150,25 +202,33 @@ function updateChrome() {
   const srv = document.getElementById("serverStatus");
   if (state.health) {
     const solver = state.health.ortools_available ? "CP-SAT" : "Fallback";
-    const gem = state.health.gemini_configured ? "Gemini ready" : "Offline ready";
-    srv.innerHTML = `<span class="dot"></span><span>v${esc(state.health.version)} • ${esc(solver)} • ${esc(gem)}</span>`;
+    const dbLbl = state.health.db_backend === "postgres" ? "PG" : "SQLite";
+    const gem = state.health.gemini_configured ? "Gemini" : "Offline";
+    srv.innerHTML = `<span class="dot"></span><span>v${esc(state.health.version)} • ${esc(dbLbl)} • ${esc(solver)} • ${esc(gem)}</span>`;
   } else {
     srv.innerHTML = `<span class="dot err"></span><span>Disconnected</span>`;
   }
 }
 
 function renderNoProject() {
+  const canUp = can("upload");
   return `
     <div class="empty-state">
       <div class="logo-glass-orb hero">
         <img src="/static/logo.jpg" alt="Fellow Films" />
       </div>
-      <h3>Start a Film Production</h3>
-      <p>Upload a <code>.fountain</code>, <code>.fdx</code>, or <code>.pdf</code> screenplay — or launch the sample short film <strong>The Last Reel</strong>.</p>
-      <div class="btn-group" style="justify-content:center; margin-top:20px;">
-        <button class="btn btn-primary" data-action="quick-demo" type="button">Launch Demo: The Last Reel</button>
-        <button class="btn btn-secondary" data-action="open-modal" type="button">Upload Script</button>
-      </div>
+      <h3>${canUp ? "Start a Film Production" : "No Productions Yet"}</h3>
+      <p>${
+        canUp
+          ? `Upload a <code>.fountain</code>, <code>.fdx</code>, or <code>.pdf</code> screenplay — or launch the sample short film <strong>The Last Reel</strong>.`
+          : `Ask the Director to upload a screenplay or launch a production workspace.`
+      }</p>
+      ${canUp ? `
+        <div class="btn-group" style="justify-content:center; margin-top:20px;">
+          <button class="btn btn-primary" data-action="quick-demo" type="button">Launch Demo: The Last Reel</button>
+          <button class="btn btn-secondary" data-action="open-modal" type="button">Upload Script</button>
+        </div>
+      ` : ""}
     </div>
   `;
 }
@@ -177,6 +237,10 @@ function renderProjects() {
   if (!state.projects.length) {
     return renderNoProject();
   }
+  const canUpload = can("upload");
+  const canDel = can("delete_project");
+  const canShots = can("view_shots");
+  const canBudget = can("view_budget");
   const cards = state.projects.map((p) => {
     const isSel = state.activeProject && state.activeProject.id === p.id;
     return `
@@ -197,24 +261,26 @@ function renderProjects() {
         <div class="kv-line">
           Approvals: <strong>${esc(p.approved_scenes)}/${esc(p.scene_count)}</strong>
           ${p.revision_scenes ? `• <span style="color:var(--danger)">${esc(p.revision_scenes)} revision</span>` : ""}
-          ${p.estimated_cost_usd > 0 ? `• Est. <strong>${esc(fmtUsd(p.estimated_cost_usd))}</strong>` : ""}
+          ${canBudget && p.estimated_cost_usd > 0 ? `• Est. <strong>${esc(fmtUsd(p.estimated_cost_usd))}</strong>` : ""}
         </div>
         <div class="btn-group">
           <button class="btn btn-primary btn-sm" data-action="open-project" data-id="${esc(p.id)}" type="button">Open</button>
           <a class="btn btn-secondary btn-sm" href="/api/projects/${esc(p.id)}/export/schedule.md">MD</a>
-          <a class="btn btn-secondary btn-sm" href="/api/projects/${esc(p.id)}/export/shotlist.csv">CSV</a>
-          <button class="btn btn-danger btn-sm" data-action="delete-project" data-id="${esc(p.id)}" data-title="${esc(p.title)}" type="button">Delete</button>
+          ${canShots ? `<a class="btn btn-secondary btn-sm" href="/api/projects/${esc(p.id)}/export/shotlist.csv">CSV</a>` : ""}
+          ${canDel ? `<button class="btn btn-danger btn-sm" data-action="delete-project" data-id="${esc(p.id)}" data-title="${esc(p.title)}" type="button">Delete</button>` : ""}
         </div>
       </article>
     `;
   }).join("");
   return `
     <div class="toolbar">
-      <div class="kv-line"><strong>${state.projects.length}</strong> production(s) saved locally</div>
-      <div class="btn-group">
-        <button class="btn btn-secondary btn-sm" data-action="quick-demo" type="button">+ Demo Project</button>
-        <button class="btn btn-primary btn-sm" data-action="open-modal" type="button">+ Upload Script</button>
-      </div>
+      <div class="kv-line"><strong>${state.projects.length}</strong> production(s) available</div>
+      ${canUpload ? `
+        <div class="btn-group">
+          <button class="btn btn-secondary btn-sm" data-action="quick-demo" type="button">+ Demo Project</button>
+          <button class="btn btn-primary btn-sm" data-action="open-modal" type="button">+ Upload Script</button>
+        </div>
+      ` : ""}
     </div>
     <div class="card-grid">${cards}</div>
   `;
@@ -279,19 +345,21 @@ function renderSchedule() {
       <div class="kpi-card"><div class="kpi-label">Scene Splitting</div><div class="kpi-value">${p.split_long_scenes ? "ON" : "OFF"}</div></div>
     </div>
 
-    <div class="inline-panel">
-      <form id="rescheduleForm" class="inline-form">
-        <label class="field">
-          <span>Cast unavailability (instant re-solve, no LLM cost)</span>
-          <input type="text" id="reschedUnavail" value="${esc(unavailStr)}" placeholder="MAYA:1,2; MARCUS:4" />
-        </label>
-        <label class="check-row" style="min-height:42px;">
-          <input type="checkbox" id="reschedSplit" ${p.split_long_scenes ? "checked" : ""} />
-          <span>Split long scenes</span>
-        </label>
-        <button class="btn btn-primary" type="submit">Re-Schedule</button>
-      </form>
-    </div>
+    ${can("reschedule") ? `
+      <div class="inline-panel">
+        <form id="rescheduleForm" class="inline-form">
+          <label class="field">
+            <span>Cast unavailability (instant re-solve, no LLM cost)</span>
+            <input type="text" id="reschedUnavail" value="${esc(unavailStr)}" placeholder="MAYA:1,2; MARCUS:4" />
+          </label>
+          <label class="check-row" style="min-height:42px;">
+            <input type="checkbox" id="reschedSplit" ${p.split_long_scenes ? "checked" : ""} />
+            <span>Split long scenes</span>
+          </label>
+          <button class="btn btn-primary" type="submit">Re-Schedule</button>
+        </form>
+      </div>
+    ` : ""}
 
     <div class="toolbar">
       <div class="kv-line">Color strip: <span class="pill pill-day">DAY</span> <span class="pill pill-magic">MAGIC</span> <span class="pill pill-night">NIGHT</span></div>
@@ -393,12 +461,14 @@ function renderShots() {
             <tbody>${rows}</tbody>
           </table>
         </div>
-        <div class="approval-bar">
-          <input class="approval-note" type="text" id="note-${esc(sl.scene_number)}"
-                 value="${esc(app.note || "")}" placeholder="Director note (optional)..." maxlength="1000" />
-          <button class="btn btn-ok btn-sm" data-action="approve" data-scene="${esc(sl.scene_number)}" data-status="approved" type="button">Approve</button>
-          <button class="btn btn-danger btn-sm" data-action="approve" data-scene="${esc(sl.scene_number)}" data-status="revision_requested" type="button">Request Revision</button>
-        </div>
+        ${can("approve") ? `
+          <div class="approval-bar">
+            <input class="approval-note" type="text" id="note-${esc(sl.scene_number)}"
+                   value="${esc(app.note || "")}" placeholder="Director note (optional)..." maxlength="1000" />
+            <button class="btn btn-ok btn-sm" data-action="approve" data-scene="${esc(sl.scene_number)}" data-status="approved" type="button">Approve</button>
+            <button class="btn btn-danger btn-sm" data-action="approve" data-scene="${esc(sl.scene_number)}" data-status="revision_requested" type="button">Request Revision</button>
+          </div>
+        ` : (app.note ? `<div class="kv-line" style="margin-top:8px;"><strong>Director note:</strong> ${esc(app.note)}</div>` : "")}
       </section>
     `;
   }).join("");
@@ -451,16 +521,19 @@ function renderBudget() {
     </div>
   `).join("");
 
+  const canEdit = can("edit_budget");
   return `
-    <div class="inline-panel">
-      <div class="country-row" style="justify-content:space-between;">
-        <div>
-          <strong style="font-size:0.9rem;">Production Country &amp; Market Rates</strong>
-          <div class="card-sub">Switch country to load realistic baseline crew, cast, equipment &amp; currency rates.</div>
+    ${canEdit ? `
+      <div class="inline-panel">
+        <div class="country-row" style="justify-content:space-between;">
+          <div>
+            <strong style="font-size:0.9rem;">Production Country &amp; Market Rates</strong>
+            <div class="card-sub">Switch country to load realistic baseline crew, cast, equipment &amp; currency rates.</div>
+          </div>
+          <select class="country-select" id="countryPresetSelect" aria-label="Production country">${presetOpts}</select>
         </div>
-        <select class="country-select" id="countryPresetSelect" aria-label="Production country">${presetOpts}</select>
       </div>
-    </div>
+    ` : ""}
 
     <div class="kpi-grid">
       <div class="kpi-card"><div class="kpi-label">Grand Total</div><div class="kpi-value" style="color:${b.over_cap ? "var(--danger)" : "var(--gold)"};">${esc(fmtMoney(b.grand_total, cur))}</div></div>
@@ -487,24 +560,26 @@ function renderBudget() {
       ${(b.notes || []).length ? `<div class="card-sub">${b.notes.map((n) => `• ${esc(n)}`).join("<br/>")}</div>` : ""}
     </section>
 
-    <section class="card" style="margin-bottom:18px;">
-      <h3 class="card-title">Editable Rate Card (${esc(cur)})</h3>
-      <form id="rateCardForm" class="form-stack">
-        <div class="rate-grid">
-          <label class="field"><span>Cast / actor-day</span><input type="number" step="10" min="0" id="rcCast" value="${esc(rc.cast_day_rate ?? 600)}" /></label>
-          <label class="field"><span>Extra / day</span><input type="number" step="10" min="0" id="rcExtra" value="${esc(rc.extra_day_rate ?? 150)}" /></label>
-          <label class="field"><span>Crew / day</span><input type="number" step="50" min="0" id="rcCrew" value="${esc(rc.crew_day_rate ?? 2800)}" /></label>
-          <label class="field"><span>Equipment / day</span><input type="number" step="50" min="0" id="rcEquip" value="${esc(rc.equipment_day_rate ?? 1200)}" /></label>
-          <label class="field"><span>Location / day</span><input type="number" step="50" min="0" id="rcLoc" value="${esc(rc.location_day_rate ?? 900)}" /></label>
-          <label class="field"><span>Move fee</span><input type="number" step="25" min="0" id="rcMove" value="${esc(rc.company_move_fee ?? 350)}" /></label>
-          <label class="field"><span>SFX / scene</span><input type="number" step="25" min="0" id="rcSfx" value="${esc(rc.sfx_scene_fee ?? 750)}" /></label>
-          <label class="field"><span>Safety / scene</span><input type="number" step="25" min="0" id="rcSafety" value="${esc(rc.stunt_safety_fee ?? 1000)}" /></label>
-          <label class="field"><span>Contingency %</span><input type="number" step="1" min="0" max="50" id="rcCont" value="${esc(rc.contingency_pct ?? 10)}" /></label>
-          <label class="field"><span>Budget cap (opt.)</span><input type="number" step="500" min="0" id="rcCap" value="${rc.budget_cap != null ? esc(rc.budget_cap) : ""}" placeholder="No cap" /></label>
-        </div>
-        <div><button class="btn btn-primary btn-sm" type="submit">Update Budget</button></div>
-      </form>
-    </section>
+    ${canEdit ? `
+      <section class="card" style="margin-bottom:18px;">
+        <h3 class="card-title">Editable Rate Card (${esc(cur)})</h3>
+        <form id="rateCardForm" class="form-stack">
+          <div class="rate-grid">
+            <label class="field"><span>Cast / actor-day</span><input type="number" step="10" min="0" id="rcCast" value="${esc(rc.cast_day_rate ?? 600)}" /></label>
+            <label class="field"><span>Extra / day</span><input type="number" step="10" min="0" id="rcExtra" value="${esc(rc.extra_day_rate ?? 150)}" /></label>
+            <label class="field"><span>Crew / day</span><input type="number" step="50" min="0" id="rcCrew" value="${esc(rc.crew_day_rate ?? 2800)}" /></label>
+            <label class="field"><span>Equipment / day</span><input type="number" step="50" min="0" id="rcEquip" value="${esc(rc.equipment_day_rate ?? 1200)}" /></label>
+            <label class="field"><span>Location / day</span><input type="number" step="50" min="0" id="rcLoc" value="${esc(rc.location_day_rate ?? 900)}" /></label>
+            <label class="field"><span>Move fee</span><input type="number" step="25" min="0" id="rcMove" value="${esc(rc.company_move_fee ?? 350)}" /></label>
+            <label class="field"><span>SFX / scene</span><input type="number" step="25" min="0" id="rcSfx" value="${esc(rc.sfx_scene_fee ?? 750)}" /></label>
+            <label class="field"><span>Safety / scene</span><input type="number" step="25" min="0" id="rcSafety" value="${esc(rc.stunt_safety_fee ?? 1000)}" /></label>
+            <label class="field"><span>Contingency %</span><input type="number" step="1" min="0" max="50" id="rcCont" value="${esc(rc.contingency_pct ?? 10)}" /></label>
+            <label class="field"><span>Budget cap (opt.)</span><input type="number" step="500" min="0" id="rcCap" value="${rc.budget_cap != null ? esc(rc.budget_cap) : ""}" placeholder="No cap" /></label>
+          </div>
+          <div><button class="btn btn-primary btn-sm" type="submit">Update Budget</button></div>
+        </form>
+      </section>
+    ` : ""}
 
     <section class="card">
       <div class="card-header">
@@ -654,9 +729,10 @@ function renderStudio() {
 
       <article class="card">
         <h3 class="card-title">Security Posture</h3>
-        <div class="kv-line">• API keys stay strictly in server environment variables.</div>
-        <div class="kv-line">• Screenplay text is wrapped as untrusted data against prompt injection.</div>
-        <div class="kv-line">• Creative shot lists require explicit director approval before export lock.</div>
+        <div class="kv-line">• Database backend: <strong>${esc(h && h.db_backend === "postgres" ? "PostgreSQL (persistent)" : "SQLite (local)")}</strong></div>
+        <div class="kv-line">• Team RBAC sign-in: <strong>${h && h.auth_required ? "Enforced" : "Local Director Mode"}</strong></div>
+        <div class="kv-line">• Salted scrypt passwords, signed HttpOnly cookies, role-scoped invites.</div>
+        <div class="kv-line">• Budget/rate cards stripped server-side for roles without budget access.</div>
         <div class="kv-line">• Strict CSP, upload allowlist (5 MB max), and rate limiting enabled.</div>
       </article>
     </div>
@@ -711,8 +787,8 @@ function mountGraphIfActive() {
         .join("");
       const jumpBtn = node.meta.sceneNumber
         ? `<div class="btn-group" style="margin-top:4px;">
-             <button class="btn btn-primary btn-sm" data-action="graph-to-shots" type="button">Shot List</button>
-             <button class="btn btn-secondary btn-sm" data-action="graph-ask-chief" data-scene="${esc(node.meta.sceneNumber)}" type="button">Ask Chief AD</button>
+             ${can("view_shots") ? `<button class="btn btn-primary btn-sm" data-action="graph-to-shots" type="button">Shot List</button>` : ""}
+             ${can("use_chief") ? `<button class="btn btn-secondary btn-sm" data-action="graph-ask-chief" data-scene="${esc(node.meta.sceneNumber)}" type="button">Ask Chief AD</button>` : ""}
            </div>`
         : "";
       inspector.innerHTML = `
@@ -779,6 +855,15 @@ function render() {
       root.innerHTML = renderGraphView();
       mountGraphIfActive();
       break;
+    case "board":
+      root.innerHTML = state.activeProject
+        ? renderBoardMarkup(state.activeProject, state.boardData, {
+            esc,
+            canEdit: can("edit_board"),
+            filterRole: state.boardFilterRole,
+          })
+        : renderNoProject();
+      break;
     case "schedule":
       root.innerHTML = renderSchedule();
       break;
@@ -807,6 +892,33 @@ function render() {
 }
 
 function bindDynamicForms() {
+  const newTaskForm = document.getElementById("newTaskForm");
+  if (newTaskForm && state.activeProject) {
+    newTaskForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const title = document.getElementById("newTaskTitle").value.trim();
+      if (!title) return;
+      const sceneRaw = document.getElementById("newTaskScene").value.trim();
+      try {
+        await apiJson(`/api/projects/${state.activeProject.id}/board/tasks`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title,
+            assignee_role: document.getElementById("newTaskRole").value,
+            priority: document.getElementById("newTaskPrio").value,
+            scene_number: sceneRaw ? Number(sceneRaw) : null,
+          }),
+        });
+        await refreshBoard();
+        render();
+        toast("Task added to board.", "ok");
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    });
+  }
+
   const reschedForm = document.getElementById("rescheduleForm");
   if (reschedForm && state.activeProject) {
     reschedForm.addEventListener("submit", async (e) => {
@@ -974,16 +1086,30 @@ async function refreshHealth() {
   }
 }
 
+async function refreshBoard() {
+  if (!state.activeProject || !can("view_board")) {
+    state.boardData = { tasks: [], activity: [] };
+    return;
+  }
+  try {
+    state.boardData = await apiJson(`/api/projects/${state.activeProject.id}/board`);
+  } catch {
+    state.boardData = { tasks: [], activity: [] };
+  }
+}
+
 async function refreshProjects() {
   state.projects = await apiJson("/api/projects");
   if (!state.activeProject && state.projects.length) {
     state.activeProject = await apiJson(`/api/projects/${state.projects[0].id}`);
+    await refreshBoard();
   }
 }
 
 async function openProject(projectId, nextTab = "schedule") {
   state.activeProject = await apiJson(`/api/projects/${projectId}`);
-  state.tab = nextTab;
+  await refreshBoard();
+  state.tab = allowedTab(nextTab) ? nextTab : "projects";
   render();
 }
 
@@ -1058,6 +1184,338 @@ function closeModal() {
   document.getElementById("createModal").hidden = true;
 }
 
+function updateAuthFormUI() {
+  const isReg = state.authMode === "register";
+  const firstUser = !state.hasUsers;
+  const sw = document.getElementById("authSwitch");
+  if (sw) {
+    sw.hidden = firstUser;
+    sw.querySelectorAll("[data-auth-mode]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.authMode === state.authMode);
+    });
+  }
+  const nameField = document.getElementById("authNameField");
+  const nameInput = document.getElementById("authName");
+  const invField = document.getElementById("authInviteField");
+  const invInput = document.getElementById("authInvite");
+  const sub = document.getElementById("authSubtitle");
+  const submit = document.getElementById("authSubmitBtn");
+
+  if (firstUser) {
+    if (nameField) nameField.hidden = false;
+    if (nameInput) nameInput.required = true;
+    if (invField) invField.hidden = true;
+    if (invInput) invInput.required = false;
+    if (sub) sub.textContent = "Create the Studio Owner (Director) account";
+    if (submit) submit.textContent = "Create Studio Account";
+  } else if (isReg) {
+    if (nameField) nameField.hidden = false;
+    if (nameInput) nameInput.required = true;
+    if (invField) invField.hidden = false;
+    if (invInput) invInput.required = true;
+    if (sub) sub.textContent = "Join production with your Director invite code";
+    if (submit) submit.textContent = "Join Production";
+  } else {
+    if (nameField) nameField.hidden = true;
+    if (nameInput) nameInput.required = false;
+    if (invField) invField.hidden = true;
+    if (invInput) invInput.required = false;
+    if (sub) sub.textContent = "Sign in to your production workspace";
+    if (submit) submit.textContent = "Sign In";
+  }
+}
+
+function showAuthOverlay() {
+  const ov = document.getElementById("authOverlay");
+  if (!ov) return;
+  if (!state.hasUsers) {
+    state.authMode = "register";
+  }
+  updateAuthFormUI();
+  ov.hidden = false;
+}
+
+function hideAuthOverlay() {
+  const ov = document.getElementById("authOverlay");
+  if (ov) ov.hidden = true;
+}
+
+async function openTeamModal() {
+  const modal = document.getElementById("teamModal");
+  const body = document.getElementById("teamModalBody");
+  if (!modal || !body || !state.user) return;
+  modal.hidden = false;
+
+  const u = state.user;
+  const canInv = can("manage_invites");
+  let membersHtml = "";
+
+  if (canInv) {
+    try {
+      const data = await apiJson("/api/auth/members");
+      const users = data.users || [];
+      const invites = data.invites || [];
+      const userRows = users.length
+        ? users.map((m) => `
+            <div class="invite-row">
+              <div style="min-width:0;">
+                <div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;">${esc(m.name)}</div>
+                <div class="card-sub">${esc(m.email)}</div>
+              </div>
+              <select class="country-select" data-member-role="${esc(m.id)}" style="min-height:34px;font-size:0.78rem;">
+                <option value="director" ${m.role === "director" ? "selected" : ""}>Director</option>
+                <option value="first_ad" ${m.role === "first_ad" ? "selected" : ""}>1st AD</option>
+                <option value="producer" ${m.role === "producer" ? "selected" : ""}>Line Producer</option>
+                <option value="dop" ${m.role === "dop" ? "selected" : ""}>DoP / Camera</option>
+                <option value="crew" ${m.role === "crew" ? "selected" : ""}>Crew / Viewer</option>
+              </select>
+            </div>
+          `).join("")
+        : `<div class="card-sub">No team accounts created yet (Local Director mode).</div>`;
+
+      const invRows = invites.length
+        ? invites.map((inv) => `
+            <div class="invite-row">
+              <div>
+                <span class="task-key">${esc(inv.code)}</span>
+                <span class="pill pill-muted" style="margin-left:6px;">${esc(inv.role_label)}</span>
+                <span class="card-sub" style="margin-left:6px;">${esc(inv.uses)}/${esc(inv.max_uses)} used</span>
+              </div>
+              <div class="btn-group">
+                <button class="btn btn-secondary btn-sm" style="min-height:30px;padding:0 10px;font-size:0.72rem;" data-copy-invite="${esc(inv.code)}" type="button">Copy</button>
+                <button class="btn btn-danger btn-sm" style="min-height:30px;padding:0 10px;font-size:0.72rem;" data-del-invite="${esc(inv.code)}" type="button">✕</button>
+              </div>
+            </div>
+          `).join("")
+        : `<div class="card-sub">No active invite codes yet.</div>`;
+
+      membersHtml = `
+        <div style="border-top:1px solid var(--rim);padding-top:12px;">
+          <div style="font-size:0.84rem;font-weight:600;margin-bottom:8px;">Invite Crew by Role</div>
+          <form id="createInviteForm" class="inline-form">
+            <select class="country-select" id="inviteRoleSelect" style="flex:1;">
+              <option value="first_ad">1st AD (Schedule, Board, Chief AD)</option>
+              <option value="producer">Line Producer (Budget, Board, Chief AD)</option>
+              <option value="dop">DoP / Camera (Shots, Graph, Board)</option>
+              <option value="crew" selected>Crew / Viewer (Board, Schedule, Scenes)</option>
+            </select>
+            <button class="btn btn-primary btn-sm" type="submit">Generate Code</button>
+          </form>
+          <div class="form-stack" style="gap:8px;margin-top:10px;">${invRows}</div>
+        </div>
+        <div style="border-top:1px solid var(--rim);padding-top:12px;">
+          <div style="font-size:0.84rem;font-weight:600;margin-bottom:8px;">Production Team (${users.length})</div>
+          <div class="form-stack" style="gap:8px;">${userRows}</div>
+        </div>
+      `;
+    } catch (err) {
+      membersHtml = `<div class="card-sub" style="color:var(--danger);">${esc(err.message)}</div>`;
+    }
+  }
+
+  body.innerHTML = `
+    <div class="invite-row" style="padding:12px;">
+      <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+        <span class="role-badge">${esc(u.role_short)}</span>
+        <div style="min-width:0;">
+          <div style="font-weight:600;">${esc(u.name)}</div>
+          <div class="card-sub">${esc(u.email)} • ${esc(u.role_label)} (${esc(u.mention)})</div>
+        </div>
+      </div>
+      ${state.authRequired ? `<button class="btn btn-secondary btn-sm" id="logoutBtn" type="button">Sign Out</button>` : `<span class="pill pill-muted">Local Mode</span>`}
+    </div>
+    ${membersHtml}
+  `;
+
+  const logoutBtn = document.getElementById("logoutBtn");
+  if (logoutBtn) {
+    logoutBtn.onclick = async () => {
+      try {
+        await apiJson("/api/auth/logout", { method: "POST" });
+      } catch {
+        /* ignore */
+      }
+      state.user = null;
+      state.activeProject = null;
+      state.projects = [];
+      state.boardData = { tasks: [], activity: [] };
+      closeTeamModal();
+      showAuthOverlay();
+      updateChrome();
+    };
+  }
+
+  const invForm = document.getElementById("createInviteForm");
+  if (invForm) {
+    invForm.onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const inv = await apiJson("/api/auth/invites", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: document.getElementById("inviteRoleSelect").value }),
+        });
+        toast(`Invite ${inv.code} created for ${inv.role_label}.`, "ok");
+        await openTeamModal();
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    };
+  }
+
+  body.querySelectorAll("[data-copy-invite]").forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(btn.dataset.copyInvite);
+        toast(`Copied ${btn.dataset.copyInvite}.`, "ok");
+      } catch {
+        toast(btn.dataset.copyInvite, "ok");
+      }
+    };
+  });
+
+  body.querySelectorAll("[data-del-invite]").forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiJson(`/api/auth/invites/${encodeURIComponent(btn.dataset.delInvite)}`, { method: "DELETE" });
+        toast("Invite revoked.", "ok");
+        await openTeamModal();
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    };
+  });
+
+  body.querySelectorAll("[data-member-role]").forEach((sel) => {
+    sel.onchange = async () => {
+      try {
+        const updated = await apiJson(`/api/auth/members/${encodeURIComponent(sel.dataset.memberRole)}/role`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: sel.value }),
+        });
+        toast(`${updated.name} is now ${updated.role_label}.`, "ok");
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    };
+  });
+}
+
+function closeTeamModal() {
+  const modal = document.getElementById("teamModal");
+  if (modal) modal.hidden = true;
+}
+
+function openTaskModal(taskId) {
+  const task = (state.boardData.tasks || []).find((t) => t.id === taskId);
+  if (!task || !state.activeProject) return;
+  state.activeTaskId = taskId;
+  const modal = document.getElementById("taskModal");
+  const titleEl = document.getElementById("taskModalTitle");
+  const bodyEl = document.getElementById("taskModalBody");
+  if (!modal || !titleEl || !bodyEl) return;
+
+  titleEl.textContent = task.issue_key;
+  bodyEl.innerHTML = renderTaskDetailMarkup(task, {
+    esc,
+    canEdit: can("edit_board"),
+    canDelete: can("reschedule"),
+    canComment: can("comment"),
+  });
+  modal.hidden = false;
+
+  const statusSel = document.getElementById("editTaskStatus");
+  if (statusSel) {
+    statusSel.onchange = async () => {
+      try {
+        await apiJson(`/api/projects/${state.activeProject.id}/board/tasks/${task.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: statusSel.value }),
+        });
+        await refreshBoard();
+        render();
+        openTaskModal(task.id);
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    };
+  }
+
+  const roleSel = document.getElementById("editTaskRole");
+  if (roleSel) {
+    roleSel.onchange = async () => {
+      try {
+        await apiJson(`/api/projects/${state.activeProject.id}/board/tasks/${task.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ assignee_role: roleSel.value }),
+        });
+        await refreshBoard();
+        render();
+        toast("Owner role updated.", "ok");
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    };
+  }
+
+  bodyEl.querySelectorAll("[data-mention]").forEach((btn) => {
+    btn.onclick = () => {
+      const inp = document.getElementById("taskCommentInput");
+      if (!inp) return;
+      const prefix = inp.value && !inp.value.endsWith(" ") ? " " : "";
+      inp.value += `${prefix}${btn.dataset.mention} `;
+      inp.focus();
+    };
+  });
+
+  const cForm = document.getElementById("taskCommentForm");
+  if (cForm) {
+    cForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const inp = document.getElementById("taskCommentInput");
+      const text = inp.value.trim();
+      if (!text) return;
+      try {
+        await apiJson(`/api/projects/${state.activeProject.id}/board/tasks/${task.id}/comments`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ body: text }),
+        });
+        await refreshBoard();
+        render();
+        openTaskModal(task.id);
+        toast("Comment posted.", "ok");
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    };
+  }
+
+  const delBtn = document.getElementById("deleteTaskBtn");
+  if (delBtn) {
+    delBtn.onclick = async () => {
+      try {
+        await apiJson(`/api/projects/${state.activeProject.id}/board/tasks/${task.id}`, { method: "DELETE" });
+        closeTaskModal();
+        await refreshBoard();
+        render();
+        toast("Task deleted.", "ok");
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    };
+  }
+}
+
+function closeTaskModal() {
+  state.activeTaskId = null;
+  const modal = document.getElementById("taskModal");
+  if (modal) modal.hidden = true;
+}
+
 function spawnRipple(e) {
   if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const target = e.target.closest(".btn, .chip-btn, .graph-chip, .icon-btn, .mode-opt, .nav-btn, .tab-btn");
@@ -1081,8 +1539,13 @@ function spawnRipple(e) {
 function bindEvents() {
   document.addEventListener("pointerdown", spawnRipple);
   document.querySelectorAll(".nav-btn, .tab-btn, .mobile-studio-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.tab = btn.dataset.tab;
+    btn.addEventListener("click", async () => {
+      const next = btn.dataset.tab;
+      if (!allowedTab(next)) return;
+      state.tab = next;
+      if (next === "board" && state.activeProject) {
+        await refreshBoard();
+      }
       render();
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
@@ -1092,6 +1555,54 @@ function bindEvents() {
   document.getElementById("closeModalBtn").addEventListener("click", closeModal);
   document.getElementById("createModal").addEventListener("click", (e) => {
     if (e.target.id === "createModal") closeModal();
+  });
+
+  const sProf = document.getElementById("sidebarProfileBtn");
+  const tProf = document.getElementById("topbarProfileBtn");
+  if (sProf) sProf.addEventListener("click", openTeamModal);
+  if (tProf) tProf.addEventListener("click", openTeamModal);
+  document.getElementById("closeTeamModalBtn").addEventListener("click", closeTeamModal);
+  document.getElementById("teamModal").addEventListener("click", (e) => {
+    if (e.target.id === "teamModal") closeTeamModal();
+  });
+  document.getElementById("closeTaskModalBtn").addEventListener("click", closeTaskModal);
+  document.getElementById("taskModal").addEventListener("click", (e) => {
+    if (e.target.id === "taskModal") closeTaskModal();
+  });
+
+  document.getElementById("authSwitch").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-auth-mode]");
+    if (!btn) return;
+    state.authMode = btn.dataset.authMode;
+    updateAuthFormUI();
+  });
+
+  document.getElementById("authForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const isReg = !state.hasUsers || state.authMode === "register";
+    const payload = {
+      email: document.getElementById("authEmail").value.trim(),
+      password: document.getElementById("authPassword").value,
+    };
+    if (isReg) {
+      payload.name = document.getElementById("authName").value.trim();
+      payload.invite_code = document.getElementById("authInvite").value.trim();
+    }
+    try {
+      const resp = await apiJson(isReg ? "/api/auth/register" : "/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      state.user = resp.user;
+      state.hasUsers = true;
+      hideAuthOverlay();
+      document.getElementById("authPassword").value = "";
+      await bootstrapWorkspace();
+      toast(`Welcome, ${resp.user.name} (${resp.user.role_label}).`, "ok");
+    } catch (err) {
+      toast(err.message, "err");
+    }
   });
 
   document.getElementById("loadDemoBtn").addEventListener("click", () => {
@@ -1129,6 +1640,36 @@ function bindEvents() {
   });
 
   document.getElementById("mainContent").addEventListener("click", async (e) => {
+    const moveBtn = e.target.closest("[data-move-task]");
+    if (moveBtn && state.activeProject) {
+      e.stopPropagation();
+      try {
+        await apiJson(`/api/projects/${state.activeProject.id}/board/tasks/${moveBtn.dataset.moveTask}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: moveBtn.dataset.nextStatus }),
+        });
+        await refreshBoard();
+        render();
+      } catch (err) {
+        toast(err.message, "err");
+      }
+      return;
+    }
+
+    const openTaskEl = e.target.closest("[data-open-task]");
+    if (openTaskEl) {
+      openTaskModal(openTaskEl.dataset.openTask);
+      return;
+    }
+
+    const roleChip = e.target.closest("[data-board-role]");
+    if (roleChip) {
+      state.boardFilterRole = roleChip.dataset.boardRole;
+      render();
+      return;
+    }
+
     const chip = e.target.closest("[data-prompt]");
     if (chip && state.activeProject) {
       const inp = document.getElementById("chiefInput");
@@ -1143,6 +1684,26 @@ function bindEvents() {
     const action = btn.dataset.action;
     if (action === "open-modal") {
       openModal();
+    } else if (action === "new-task-toggle") {
+      const pnl = document.getElementById("newTaskPanel");
+      if (pnl) {
+        pnl.hidden = !pnl.hidden;
+        if (!pnl.hidden) document.getElementById("newTaskTitle")?.focus();
+      }
+    } else if (action === "seed-board" && state.activeProject) {
+      try {
+        const res = await apiJson(`/api/projects/${state.activeProject.id}/board/seed`, { method: "POST" });
+        state.boardData = { tasks: res.tasks || [], activity: res.activity || [] };
+        render();
+        toast(
+          res.created_count > 0
+            ? `Added ${res.created_count} prep task(s) from breakdown.`
+            : "Board is already synced with breakdown.",
+          "ok"
+        );
+      } catch (err) {
+        toast(err.message, "err");
+      }
     } else if (action === "replay-intro") {
       playIntro(true);
     } else if (action === "clear-chat" && state.activeProject) {
@@ -1175,6 +1736,7 @@ function bindEvents() {
         await apiJson(`/api/projects/${btn.dataset.id}`, { method: "DELETE" });
         if (state.activeProject && state.activeProject.id === btn.dataset.id) {
           state.activeProject = null;
+          state.boardData = { tasks: [], activity: [] };
         }
         await refreshProjects();
         render();
@@ -1197,8 +1759,14 @@ function bindEvents() {
           }
         );
         await refreshProjects();
+        await refreshBoard();
         render();
-        toast(status === "approved" ? `Scene ${scNum} approved.` : `Revision requested for Scene ${scNum}.`, "ok");
+        toast(
+          status === "approved"
+            ? `Scene ${scNum} approved.`
+            : `Revision requested for Scene ${scNum} — DoP task added to Board.`,
+          "ok"
+        );
       } catch (err) {
         toast(err.message, "err");
       }
@@ -1250,16 +1818,14 @@ function playIntro(force = false) {
   setTimeout(finish, reduced ? 900 : 1950);
 }
 
-async function init() {
-  playIntro(false);
-  bindEvents();
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
-  }
-  await refreshHealth();
-  try {
-    state.presets = await apiJson("/api/budget/presets");
-  } catch {
+async function bootstrapWorkspace() {
+  if (can("view_budget")) {
+    try {
+      state.presets = await apiJson("/api/budget/presets");
+    } catch {
+      state.presets = [];
+    }
+  } else {
     state.presets = [];
   }
   try {
@@ -1268,6 +1834,33 @@ async function init() {
     toast(err.message, "err");
   }
   render();
+}
+
+async function init() {
+  playIntro(false);
+  bindEvents();
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+  await refreshHealth();
+  try {
+    const me = await apiJson("/api/auth/me");
+    state.authRequired = Boolean(me.auth_required);
+    state.hasUsers = Boolean(me.has_users);
+    state.user = me.user || null;
+    state.roles = me.roles || [];
+  } catch {
+    state.authRequired = false;
+    state.user = null;
+  }
+
+  if (state.authRequired && !state.user) {
+    updateChrome();
+    showAuthOverlay();
+    return;
+  }
+  hideAuthOverlay();
+  await bootstrapWorkspace();
 }
 
 init();

@@ -1,10 +1,11 @@
-const CACHE_NAME = "filmforce-shell-v15";
+const CACHE_NAME = "filmforce-shell-v17";
 const SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
   "/static/styles.css",
   "/static/app.js",
   "/static/graph.js",
+  "/static/board.js",
   "/static/icon.svg",
   "/static/logo.jpg"
 ];
@@ -28,7 +29,6 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET" || url.origin !== self.location.origin) {
     return;
   }
-  // Always network-first with cache revalidation so deployed updates appear on the first reload
   event.respondWith(
     fetch(event.request, { cache: "no-cache" })
       .then((resp) => {

@@ -17,5 +17,11 @@ services:
         value: "1"
       - key: FILMFORCE_DB_PATH
         value: /app/data/filmforce.db
+      - key: FILMFORCE_AUTH_REQUIRED
+        value: "1"
+      - key: FILMFORCE_AUTH_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
       - key: GEMINI_API_KEY
         sync: false

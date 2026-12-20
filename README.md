@@ -2,14 +2,14 @@
 
 An AI assistant-director team for filmmakers — **Web + Mobile Progressive Web App (PWA)** and CLI pipeline. Schema-first Pydantic contracts, dual-provider LLM layer, OR-Tools + fallback scheduling, and explicit director approval gates.
 
-## Features (v0.3.0)
-- **Web + Mobile App (PWA):** Responsive cinema-studio dashboard with desktop sidebar and mobile bottom tab bar. Install directly onto iOS Safari / Android Chrome / Desktop via **Add to Home Screen** (`manifest.webmanifest` + offline shell service worker).
-- **FastAPI Backend + SQLite:** Local persistence (`data/filmforce.db`, WAL mode, swap-ready for PostgreSQL + `pgvector`), async job runner with progress polling, instant no-LLM rescheduling, and export downloads (`schedule.md`, `shotlist.csv`, `project.json`).
-- **Human Approval Gate:** Director approves or requests revisions per scene shot list with notes, persisted with timestamps.
-- **Script parsers:** `.fountain`, `.fdx` (Final Draft XML with `DOCTYPE`/`ENTITY` protection), and `.pdf` (`pypdf`).
-- **Dual-provider LLM layer:** Google Gemini (`google-genai`) and Anthropic (`anthropic`) with model tiering, thread-safe RPM pacing, retries + exponential backoff, timeouts, call/token caps, cost estimates, and structured JSON logging.
-- **Scene splitting:** Long scenes exceeding a light window (e.g., Scene 7 dawn 480 min → four 120 min magic-hour parts) are automatically split instead of silently clamped.
-- **Hardened security:** Server-side API keys only (health endpoint exposes booleans, never values), upload allowlist (5 MB max), rate limiting, strict CSP & security headers, and `wrap_untrusted()` prompt-injection framing.
+## Features (v0.4.0)
+- **Role-Based Production Profiles (RBAC):** 5 production roles (`Director`, `1st AD`, `Line Producer`, `DoP / Camera`, `Crew / Viewer`) with salted `scrypt` password hashing, signed `HttpOnly` session cookies, and real server-side `401`/`403` enforcement. The first registered account becomes **Director**; crew join via Director-generated role-scoped invite codes (`FF-XXXX`). Roles without `view_budget` have budgets, rate cards, and budget conflicts stripped server-side.
+- **Department Board & Comments:** Linear/Jira-style 4-column board (`To Do`, `In Prep`, `In Review`, `Done`) with `FF-1` keys, 1-tap status advance, idempotent **Auto-Create from Breakdown**, threaded comments with `@role` mentions (`@director`, `@1stad`, `@producer`, `@dop`, `@crew`), activity feed, automatic DoP fix ticket creation when requesting shot revisions, and Chief AD awareness of open board tasks.
+- **Dual SQLite / PostgreSQL Backend:** Uses local SQLite (`data/filmforce.db`, WAL mode) by default and automatically switches to **PostgreSQL** (`psycopg[binary]`) when `DATABASE_URL` starts with `postgres://` or `postgresql://`.
+- **Web + Mobile App (PWA):** Responsive Fellow Films liquid-glass studio dashboard with desktop sidebar, mobile bottom tab bar, interactive Obsidian-style `Story Graph`, and offline shell service worker.
+- **Country-Aware Budgeting & Call Sheets:** Deterministic calculator across 8 markets (`US`, `IN`, `GB`, `SG`, `CA`, `AU`, `EU`, `JP`) plus printable HTML/PDF daily call sheets.
+- **Chief AD Orchestrator:** Regulated cinema-only multi-turn AI assistant (`gemini-3.5-flash-lite` default) plus instant Offline AD commands and Decision Log.
+- **Script parsers & Dual LLM:** `.fountain`, `.fdx` (XML entity-safe), and `.pdf` (`pypdf`); Google Gemini + Anthropic with RPM pacing, retries, caps, cost tracking, and `wrap_untrusted()` prompt-injection framing.
 
 ## Setup (Windows & POSIX)
 
@@ -30,9 +30,16 @@ python -m pip install -e ".[dev,all]"
 Copy `.env.example` to `.env` (never commit `.env`) and set keys in your shell:
 ```powershell
 $env:GEMINI_API_KEY="your-gemini-key"
-$env:FILMFORCE_GEMINI_MODEL="gemini-2.5-flash"   # optional override
-$env:FILMFORCE_GEMINI_RPM="4"                    # free-tier pacing
+$env:FILMFORCE_GEMINI_MODEL="gemini-3.5-flash-lite"   # optional override
+$env:FILMFORCE_GEMINI_RPM="4"                         # free-tier pacing
+
+# Optional: Enable RBAC login gate & persistent PostgreSQL (Neon / Supabase / Render)
+$env:FILMFORCE_AUTH_REQUIRED="1"
+$env:FILMFORCE_AUTH_SECRET="your-random-32-byte-secret"
+$env:DATABASE_URL="postgresql://user:pass@host/dbname?sslmode=require"
 ```
+
+> **Local dev default:** When `FILMFORCE_AUTH_REQUIRED` is unset (`0`), the app runs in **Local Director Mode** with no login required so single-user prototyping and automated tests work out of the box. In cloud deployments (`render.yaml`), `FILMFORCE_AUTH_REQUIRED="1"` is enabled automatically — the first visitor registers as the studio **Director**.
 
 > **Privacy note:** Google's Gemini free tier may use prompts to improve its products. Use a paid API key for confidential scripts.
 
@@ -71,15 +78,15 @@ python -m workflows.script_to_schedule samples/the_last_reel.fountain --provider
 ## Docker (App Server)
 
 ```bash
-docker build -t filmforce:0.3.0 .
-docker run --rm -p 8000:8000 -e GEMINI_API_KEY -v "$(pwd)/data:/app/data" filmforce:0.3.0
+docker build -t filmforce:0.4.0 .
+docker run --rm -p 8000:8000 -e GEMINI_API_KEY -e FILMFORCE_AUTH_REQUIRED=1 -e FILMFORCE_AUTH_SECRET -e DATABASE_URL -v "$(pwd)/data:/app/data" filmforce:0.4.0
 ```
 
 ## Troubleshooting
 | Error | Fix |
 |---|---|
 | `pip.exe` / `.dll` blocked on Windows | Run `python -m pip`, `python -m pytest`; fallback scheduler activates automatically if OR-Tools cannot load |
-| Gemini `404` model not found | Set `$env:FILMFORCE_GEMINI_MODEL="gemini-2.5-flash"` and retry |
+| Gemini `404` model not found | Set `$env:FILMFORCE_GEMINI_MODEL="gemini-3.5-flash-lite"` and retry |
 | Gemini `429` quota exceeded | Wait a minute or lower `$env:FILMFORCE_GEMINI_RPM="2"` |
 | Budget cap exceeded | Increase `$env:FILMFORCE_MAX_CALLS` or `$env:FILMFORCE_MAX_TOKENS` |
 | Live mode says API key not set | Set `$env:GEMINI_API_KEY` in the same terminal before starting `run_app` |
@@ -94,9 +101,12 @@ docker run --rm -p 8000:8000 -e GEMINI_API_KEY -v "$(pwd)/data:/app/data" filmfo
 - [x] Dual-provider LLM layer (Gemini + Anthropic) with pacing, retries, caps, and cost tracking
 - [x] Hardened Breakdown & Shot List agents (`v2` prompts) + offline mode
 - [x] Scene splitting + OR-Tools & greedy fallback schedulers
-- [x] FastAPI backend + SQLite persistence + responsive Web & Mobile PWA + approval inbox
-- [x] Unit, API & prompt-injection tests + evals + Dockerfile + CI workflow
-- [ ] Live Gemini verification run on your machine (`GEMINI_API_KEY`)
-- [ ] Budget agent + rate card calculator + call sheet PDF
-- [ ] PostgreSQL + pgvector migration & Cloud Run deployment + Langfuse/Sentry
-- [ ] "Chief AD" orchestrator chat, production-day tools, post-production, release
+- [x] FastAPI backend + responsive Web & Mobile PWA + Obsidian Story Graph + approval inbox
+- [x] Country-aware Budget calculator + printable HTML/PDF call sheets
+- [x] Chief AD regulated cinema orchestrator (multi-turn Gemini + Offline AD)
+- [x] Role-Based Production Profiles (RBAC), invite codes, and server-side budget scrubbing
+- [x] Linear/Jira-style Department Board, threaded comments, `@role` mentions & breakdown seeding
+- [x] Dual SQLite / PostgreSQL backend adapter (`DATABASE_URL`)
+- [x] Unit, API, RBAC, Board & prompt-injection tests + evals + Dockerfile + CI workflow + Render deploy
+- [ ] Set free `DATABASE_URL` (Neon or Supabase) in Render Environment for persistent cloud storage across deploys
+- [ ] Add `pgvector` semantic search & Langfuse/Sentry observability

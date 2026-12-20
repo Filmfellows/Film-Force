@@ -161,6 +161,12 @@ class ChiefADAgent(Agent):
         budget = estimate_budget(sched, bds, rc)
         country_name = COUNTRY_PRESETS.get(rc.country, {}).get("name", rc.country)
         cast = sorted({c for d in sched.days for c in d.cast})
+        board_tasks = project.get("board_tasks") or []
+        open_tasks = [t for t in board_tasks if t.get("status") != "done"]
+        board_lines = "\n".join(
+            f"- {t['issue_key']} [{t['status']}|{t['priority']}|@{t['assignee_role']}] {t['title']}"
+            for t in open_tasks[:25]
+        ) or "- No open board tasks"
         return (
             f"Title: {project['title']} | Author: {project.get('author') or '-'} | Style: {project.get('style') or 'unspecified'}\n"
             f"Scenes: {len(project['script']['scenes'])}, Shoot days: {sched.total_days} ({sched.status})\n"
@@ -169,6 +175,7 @@ class ChiefADAgent(Agent):
             f"Country/Budget: {country_name} ({rc.country}) — {budget.currency} {budget.grand_total:,.2f} "
             f"(subtotal {budget.subtotal:,.2f}, contingency {rc.contingency_pct:.1f}% = {budget.contingency:,.2f}, cap {rc.budget_cap})\n"
             f"Current conflicts:\n" + ("\n".join(f"- {c}" for c in conflicts) or "- None")
+            + f"\n\nOPEN BOARD TASKS ({len(open_tasks)}):\n{board_lines}"
             + f"\n\nSCRIPT DIGEST:\n{self._script_digest(project)}"
         )
 

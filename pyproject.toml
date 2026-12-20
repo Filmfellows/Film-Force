@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "filmforce"
-version = "0.3.0"
+version = "0.4.0"
 description = "FILM FORCE: an AI assistant-director team for filmmakers"
 requires-python = ">=3.10"
 # Verified PyPI releases (Dec 2026):
 #   pydantic==2.14.4, google-genai==3.12.0, anthropic==2.22.0, ortools==9.15.6755
-#   fastapi==0.168.3, uvicorn==0.58.0, python-multipart==0.0.34, httpx==0.29.0
+#   fastapi==0.168.3, uvicorn==0.58.0, python-multipart==0.0.34, httpx==0.29.0, psycopg==3.3.10
 dependencies = [
     "pydantic>=2.6,<3",
     "google-genai>=1.0,<4",
@@ -19,6 +19,7 @@ dependencies = [
 anthropic = ["anthropic>=0.40,<3"]
 ortools = ["ortools>=9.10,<10"]
 pdf = ["pypdf>=5.0,<7"]
+postgres = ["psycopg[binary]>=3.2,<4"]
 app = [
     "fastapi>=0.115,<1",
     "uvicorn>=0.32,<1",
@@ -28,6 +29,7 @@ all = [
     "anthropic>=0.40,<3",
     "ortools>=9.10,<10",
     "pypdf>=5.0,<7",
+    "psycopg[binary]>=3.2,<4",
     "fastapi>=0.115,<1",
     "uvicorn>=0.32,<1",
     "python-multipart>=0.0.12,<1",

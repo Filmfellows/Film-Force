@@ -236,12 +236,15 @@ def execute_chief_ad_turn(
     message: str,
     offline: bool,
     provider: str,
+    board_tasks: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Run one Chief AD chat turn, execute validated actions, and log director decisions."""
     proj = store.get_project(project_id)
     if not proj:
         raise KeyError("Project not found.")
     enriched = enrich_project(proj)
+    if board_tasks is not None:
+        enriched["board_tasks"] = board_tasks
     llm = LLM(provider=provider)
     agent = ChiefADAgent(llm=llm, offline=offline)
     plan = agent.run(message, enriched, history=proj.get("chat", []))

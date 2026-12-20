@@ -12,6 +12,8 @@ ApprovalStatus = Literal["pending", "approved", "revision_requested"]
 class HealthResponse(BaseModel):
     status: str = "ok"
     version: str
+    db_backend: str = "sqlite"
+    auth_required: bool = False
     ortools_available: bool
     gemini_configured: bool
     anthropic_configured: bool
