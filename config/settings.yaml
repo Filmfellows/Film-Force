@@ -22,6 +22,9 @@ limits:
 
 # Approximate USD per 1M tokens (override as pricing updates)
 pricing_usd_per_1m:
+  gemini-3.5-flash-lite:
+    input: 0.10
+    output: 0.40
   gemini-2.5-flash:
     input: 0.30
     output: 2.50

@@ -32,13 +32,14 @@ ANTHROPIC_DEFAULTS = {
 }
 
 GEMINI_DEFAULTS = {
-    "deep": "gemini-2.5-flash",
-    "standard": "gemini-2.5-flash",
-    "fast": "gemini-2.5-flash",
+    "deep": "gemini-3.5-flash-lite",
+    "standard": "gemini-3.5-flash-lite",
+    "fast": "gemini-3.5-flash-lite",
 }
 
 # Approximate USD per 1M tokens (input, output) for cost estimates
 MODEL_PRICING_USD_PER_1M: dict[str, tuple[float, float]] = {
+    "gemini-3.5-flash-lite": (0.10, 0.40),
     "gemini-2.5-flash": (0.30, 2.50),
     "gemini-2.5-pro": (1.25, 10.00),
     "claude-haiku-5-5": (0.80, 4.00),
@@ -133,7 +134,7 @@ class GeminiProvider:
         self._api_key = api_key
 
     def model_for(self, tier: str) -> str:
-        base = os.environ.get("FILMFORCE_GEMINI_MODEL") or GEMINI_DEFAULTS.get(tier, "gemini-2.5-flash")
+        base = os.environ.get("FILMFORCE_GEMINI_MODEL") or GEMINI_DEFAULTS.get(tier, "gemini-3.5-flash-lite")
         if tier == "deep":
             return os.environ.get("FILMFORCE_GEMINI_MODEL_DEEP") or base
         if tier == "fast":

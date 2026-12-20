@@ -17,7 +17,7 @@ steps:
       - --max-instances=2
       - --memory=1Gi
       - --set-secrets=GEMINI_API_KEY=GEMINI_API_KEY:latest
-      - --set-env-vars=FILMFORCE_JSON_LOGS=1,FILMFORCE_GEMINI_MODEL=gemini-2.5-flash,FILMFORCE_GEMINI_RPM=4
+      - --set-env-vars=FILMFORCE_JSON_LOGS=1,FILMFORCE_GEMINI_MODEL=gemini-3.5-flash-lite,FILMFORCE_GEMINI_RPM=4
       - --allow-unauthenticated
 images:
   - "gcr.io/$PROJECT_ID/filmforce:$SHORT_SHA"
