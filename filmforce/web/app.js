@@ -92,6 +92,23 @@ function pendingCount() {
   return (p.shotlists || []).filter((s) => s.approval_status === "pending").length;
 }
 
+function moveNavGlider() {
+  const nav = document.getElementById("bottomNav");
+  const glider = document.getElementById("navGlider");
+  if (!nav || !glider) return;
+  const active = nav.querySelector(".tab-btn.active");
+  if (!active || getComputedStyle(nav).display === "none") {
+    glider.style.opacity = "0";
+    return;
+  }
+  const navRect = nav.getBoundingClientRect();
+  const btnRect = active.getBoundingClientRect();
+  const x = btnRect.left - navRect.left - 6; // matches left: 6px base offset
+  glider.style.width = `${btnRect.width}px`;
+  glider.style.transform = `translateX(${x}px)`;
+  glider.style.opacity = "1";
+}
+
 function updateChrome() {
   document.getElementById("pageTitle").textContent = TAB_TITLES[state.tab] || "FILM FORCE";
   const label = document.getElementById("activeProjectLabel");
@@ -107,6 +124,7 @@ function updateChrome() {
   document.querySelectorAll(".nav-btn, .tab-btn, .mobile-studio-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tab === state.tab);
   });
+  requestAnimationFrame(moveNavGlider);
 
   const pend = pendingCount();
   const badge = document.getElementById("pendingBadge");
@@ -696,6 +714,7 @@ function render() {
   }
   updateChrome();
   const root = document.getElementById("mainContent");
+  root.classList.remove("view-enter");
   switch (state.tab) {
     case "projects":
       root.innerHTML = renderProjects();
@@ -725,6 +744,9 @@ function render() {
     default:
       root.innerHTML = renderProjects();
   }
+  // Trigger smooth cross-fade + gentle lift transition on every tab switch
+  void root.offsetWidth;
+  root.classList.add("view-enter");
   bindDynamicForms();
 }
 
@@ -1046,6 +1068,9 @@ function bindEvents() {
       }
     }
   });
+
+  // Keep gliding bottom nav pill aligned on resize/orientation change
+  window.addEventListener("resize", () => requestAnimationFrame(moveNavGlider));
 
   // PWA Install Prompt
   window.addEventListener("beforeinstallprompt", (e) => {

@@ -1,4 +1,4 @@
-const CACHE_NAME = "filmforce-shell-v9";
+const CACHE_NAME = "filmforce-shell-v11";
 const SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
