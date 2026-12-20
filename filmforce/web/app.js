@@ -1024,7 +1024,9 @@ function spawnRipple(e) {
   dot.style.left = `${x}px`;
   dot.style.top = `${y}px`;
   target.appendChild(dot);
-  dot.addEventListener("animationend", () => dot.remove(), { once: true });
+  const cleanup = () => dot.remove();
+  dot.addEventListener("animationend", cleanup, { once: true });
+  setTimeout(cleanup, 650); // fallback when parent becomes display:none before animationend
 }
 
 function bindEvents() {
