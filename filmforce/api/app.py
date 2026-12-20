@@ -244,7 +244,12 @@ def create_app(
                 provider=body.provider,
             )
         except KeyError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(status_code=404, detail="Project not found.") from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Chief AD ({body.provider}) failed: {exc}",
+            ) from exc
 
     @app.get("/api/projects/{project_id}/decisions")
     def get_decisions(project_id: str) -> list[dict]:

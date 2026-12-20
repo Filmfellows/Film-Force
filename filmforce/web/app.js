@@ -12,6 +12,8 @@ const state = {
   graphFilters: { film: true, scene: true, character: true, location: true, sfx: true },
   graphLabels: true,
   graphPaused: false,
+  chiefMode: null, // "live" | "offline" (auto-picked once health loads)
+  chiefBusy: false,
 };
 
 const LIGHT_CAPS = { day: 600, magic: 120, night: 600 };
@@ -544,16 +546,27 @@ function renderChiefAD() {
     ? decisions.map((d) => `<div class="decision-item"><span>${esc(d.summary)}</span><span class="mono">${esc(fmtDate(d.ts))}</span></div>`).join("")
     : `<div class="card-sub">No Chief AD decisions logged yet.</div>`;
 
+  if (!state.chiefMode) {
+    state.chiefMode = geminiReady ? "live" : "offline";
+  }
+  if (state.chiefMode === "live" && !geminiReady) {
+    state.chiefMode = "offline";
+  }
+  const isLive = state.chiefMode === "live";
+  const thinkingBubble = state.chiefBusy
+    ? `<div class="bubble assistant thinking"><span>${isLive ? "Gemini Chief AD is thinking" : "Chief AD is working"}</span><span class="thinking-dots"><i></i><i></i><i></i></span></div>`
+    : "";
+
   return `
     <div class="toolbar">
       <div class="kv-line">
-        <span class="pill ${geminiReady ? "pill-ok" : "pill-warn"}">${geminiReady ? "✦ Gemini Live • Multi-turn Cinema AI" : "Offline AD • Set GEMINI_API_KEY for Live AI"}</span>
+        <span class="pill ${isLive ? "pill-ok" : "pill-warn"}">${isLive ? "✦ Gemini Live • Multi-turn Cinema AI" : geminiReady ? "Offline AD • Rule-based" : "Offline AD • Set GEMINI_API_KEY for Live AI"}</span>
       </div>
       ${chat.length ? `<button class="btn btn-secondary btn-sm" data-action="clear-chat" type="button">Clear Chat</button>` : ""}
     </div>
     ${conflictBox}
     <div class="chat-shell">
-      <div class="chat-feed" id="chatFeed">${bubbles}</div>
+      <div class="chat-feed" id="chatFeed">${bubbles}${thinkingBubble}</div>
       <div class="chip-row">
         <button class="chip-btn" data-prompt="Brainstorm fresh creative ideas for this script" type="button">Brainstorm</button>
         <button class="chip-btn" data-prompt="How can we save money on this shoot?" type="button">Save money</button>
@@ -565,12 +578,12 @@ function renderChiefAD() {
         <button class="chip-btn" data-prompt="Mark Maya unavailable on day 1" type="button">Maya off Day 1</button>
       </div>
       <form id="chiefChatForm" class="chat-composer">
-        <input class="chat-input" id="chiefInput" type="text" placeholder="Brainstorm ideas, ask about any scene, or give an order..." maxlength="1000" required />
-        <select id="chiefMode" class="approval-note" style="flex:0 0 auto;min-width:128px;">
-          ${geminiReady ? `<option value="live">Gemini Live</option>` : ""}
-          <option value="offline">Offline AD</option>
-        </select>
-        <button class="btn btn-primary" type="submit">Send</button>
+        <input class="chat-input" id="chiefInput" type="text" autocomplete="off" placeholder="Brainstorm ideas, ask about any scene, or give an order..." maxlength="1000" required />
+        <div class="mode-switch" role="group" aria-label="Chief AD mode">
+          <button class="mode-opt ${isLive ? "active" : ""}" data-chief-mode="live" type="button" ${geminiReady ? "" : "disabled title=\"Set GEMINI_API_KEY on server to enable Gemini Live\""}>✦ Gemini Live</button>
+          <button class="mode-opt ${!isLive ? "active" : ""}" data-chief-mode="offline" type="button">Offline AD</button>
+        </div>
+        <button class="btn btn-primary" type="submit" ${state.chiefBusy ? "disabled" : ""}>${state.chiefBusy ? "..." : "Send"}</button>
       </form>
     </div>
 
@@ -846,12 +859,28 @@ function bindDynamicForms() {
   if (chatForm && state.activeProject) {
     const feed = document.getElementById("chatFeed");
     if (feed) feed.scrollTop = feed.scrollHeight;
+    chatForm.querySelectorAll("[data-chief-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.disabled) return;
+        const draft = document.getElementById("chiefInput")?.value || "";
+        state.chiefMode = btn.dataset.chiefMode;
+        render();
+        const nextInp = document.getElementById("chiefInput");
+        if (nextInp) {
+          nextInp.value = draft;
+          nextInp.focus();
+        }
+      });
+    });
     chatForm.addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (state.chiefBusy) return;
       const input = document.getElementById("chiefInput");
       const message = input.value.trim();
       if (!message) return;
-      const mode = document.getElementById("chiefMode").value;
+      const mode = state.chiefMode || "offline";
+      state.chiefBusy = true;
+      render();
       try {
         const resp = await apiJson(`/api/projects/${state.activeProject.id}/chat`, {
           method: "POST",
@@ -864,11 +893,24 @@ function bindDynamicForms() {
         });
         state.activeProject = resp.project;
         await refreshProjects();
+        state.chiefBusy = false;
         render();
         if (resp.actions_executed && resp.actions_executed.length) {
           toast(`Applied ${resp.actions_executed.length} change(s).`, "ok");
         }
       } catch (err) {
+        state.chiefBusy = false;
+        // Gracefully recover when an open tab holds a stale project ID after server reset
+        if (String(err.message || "").toLowerCase().includes("project not found")) {
+          state.activeProject = null;
+          await refreshProjects();
+          render();
+          toast("Session synced after server reset — please send your message again.", "err");
+          return;
+        }
+        render();
+        const retryInp = document.getElementById("chiefInput");
+        if (retryInp) retryInp.value = message;
         toast(err.message, "err");
       }
     });
