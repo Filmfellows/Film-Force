@@ -1009,7 +1009,26 @@ function closeModal() {
   document.getElementById("createModal").hidden = true;
 }
 
+function spawnRipple(e) {
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const target = e.target.closest(".btn, .chip-btn, .graph-chip, .icon-btn, .mode-opt, .nav-btn, .tab-btn");
+  if (!target || target.disabled) return;
+  const rect = target.getBoundingClientRect();
+  const size = Math.max(rect.width, rect.height) * 1.9;
+  const x = (e.clientX || rect.left + rect.width / 2) - rect.left - size / 2;
+  const y = (e.clientY || rect.top + rect.height / 2) - rect.top - size / 2;
+  const dot = document.createElement("span");
+  dot.className = "ff-ripple";
+  dot.style.width = `${size}px`;
+  dot.style.height = `${size}px`;
+  dot.style.left = `${x}px`;
+  dot.style.top = `${y}px`;
+  target.appendChild(dot);
+  dot.addEventListener("animationend", () => dot.remove(), { once: true });
+}
+
 function bindEvents() {
+  document.addEventListener("pointerdown", spawnRipple);
   document.querySelectorAll(".nav-btn, .tab-btn, .mobile-studio-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.tab = btn.dataset.tab;
