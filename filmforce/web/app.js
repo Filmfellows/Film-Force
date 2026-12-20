@@ -597,8 +597,8 @@ function renderGraphView() {
         <div class="chip-row">
           <button class="graph-chip ${f.scene ? "on" : ""}" data-gfilter="scene" type="button"><span class="sw" style="background:#E5C65D"></span>Scenes</button>
           <button class="graph-chip ${f.character ? "on" : ""}" data-gfilter="character" type="button"><span class="sw" style="background:#C9D6EE"></span>Cast</button>
-          <button class="graph-chip ${f.location ? "on" : ""}" data-gfilter="location" type="button"><span class="sw" style="background:#5AB8B4"></span>Locations</button>
-          <button class="graph-chip ${f.sfx ? "on" : ""}" data-gfilter="sfx" type="button"><span class="sw" style="background:#EC8B88"></span>SFX / Vehicles</button>
+          <button class="graph-chip ${f.location ? "on" : ""}" data-gfilter="location" type="button"><span class="sw sw-hex" style="background:#5AB8B4"></span>Locations</button>
+          <button class="graph-chip ${f.sfx ? "on" : ""}" data-gfilter="sfx" type="button"><span class="sw sw-diamond" style="background:#EC8B88"></span>SFX / Vehicles</button>
         </div>
         <div class="btn-group">
           <button class="btn btn-secondary btn-sm" id="gLabelsBtn" type="button">${state.graphLabels ? "Hide Labels" : "Show Labels"}</button>

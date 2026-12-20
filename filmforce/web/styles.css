@@ -208,6 +208,18 @@ code, .mono {
   font-size: 0.95rem;
 }
 
+.nav-ico-svg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mobile-studio-btn.active {
+  color: var(--gold);
+  border-color: rgba(223, 192, 91, 0.35);
+  background: var(--gold-soft);
+}
+
 .nav-badge {
   margin-left: auto;
   background: var(--gold);
@@ -627,10 +639,21 @@ code, .mono {
 }
 
 .graph-chip .sw {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
   display: inline-block;
+  flex-shrink: 0;
+}
+
+.graph-chip .sw.sw-hex {
+  border-radius: 0;
+  clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+}
+
+.graph-chip .sw.sw-diamond {
+  border-radius: 1px;
+  transform: rotate(45deg) scale(0.84);
 }
 
 .graph-stage {

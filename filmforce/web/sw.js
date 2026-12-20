@@ -1,4 +1,4 @@
-const CACHE_NAME = "filmforce-shell-v7";
+const CACHE_NAME = "filmforce-shell-v8";
 const SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
@@ -28,24 +28,16 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET" || url.origin !== self.location.origin) {
     return;
   }
-  if (url.pathname.startsWith("/api/")) {
-    event.respondWith(
-      fetch(event.request).catch(() => caches.match(event.request))
-    );
-    return;
-  }
+  // Always network-first with cache fallback so deployed updates appear immediately
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) {
-        return cached;
-      }
-      return fetch(event.request).then((resp) => {
-        if (resp.ok) {
+    fetch(event.request)
+      .then((resp) => {
+        if (resp.ok && !url.pathname.startsWith("/api/")) {
           const clone = resp.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
         }
         return resp;
-      });
-    })
+      })
+      .catch(() => caches.match(event.request))
   );
 });

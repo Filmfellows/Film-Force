@@ -49,7 +49,16 @@
           <span>Projects</span>
         </button>
         <button class="nav-btn" data-tab="graph" type="button">
-          <span class="nav-ico" aria-hidden="true">◉</span>
+          <span class="nav-ico nav-ico-svg" aria-hidden="true">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="5" x2="5.5" y2="17" />
+              <line x1="12" y1="5" x2="18.5" y2="17" />
+              <line x1="5.5" y1="17" x2="18.5" y2="17" />
+              <circle cx="12" cy="5" r="2.6" fill="currentColor" />
+              <circle cx="5.5" cy="17" r="2.2" />
+              <circle cx="18.5" cy="17" r="2.2" />
+            </svg>
+          </span>
           <span>Graph View</span>
         </button>
         <button class="nav-btn" data-tab="schedule" type="button">
@@ -99,7 +108,16 @@
         </div>
         <div class="topbar-actions">
           <button class="btn btn-secondary btn-sm" id="installBtn" type="button" hidden>Install App</button>
-          <button class="icon-btn mobile-studio-btn" data-tab="graph" type="button" aria-label="Graph View" title="Graph View">◉</button>
+          <button class="icon-btn mobile-studio-btn nav-ico-svg" data-tab="graph" type="button" aria-label="Graph View" title="Graph View">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="5" x2="5.5" y2="17" />
+              <line x1="12" y1="5" x2="18.5" y2="17" />
+              <line x1="5.5" y1="17" x2="18.5" y2="17" />
+              <circle cx="12" cy="5" r="2.6" fill="currentColor" />
+              <circle cx="5.5" cy="17" r="2.2" />
+              <circle cx="18.5" cy="17" r="2.2" />
+            </svg>
+          </button>
           <button class="icon-btn mobile-studio-btn" data-tab="studio" type="button" aria-label="Studio &amp; Telemetry" title="Studio &amp; Telemetry">⚙</button>
           <button class="btn btn-primary btn-sm" id="newProjectTopBtn" type="button">+ New Script</button>
         </div>

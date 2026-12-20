@@ -1,7 +1,7 @@
 /**
- * FILM FORCE — Obsidian-style interactive force-directed story & production graph.
- * Zero external dependencies. High-DPI HTML5 Canvas with mouse/touch drag, pan, zoom,
- * hover-neighborhood illumination, category filters, and clean lifecycle teardown.
+ * FILM FORCE — Obsidian-style interactive story & production graph.
+ * Centered liquid-glass Fellow Films emblem hub, subtle concentric orbital guides,
+ * collision-free layered layout, crisp pill-backed labels, and smooth drag/pan/zoom.
  */
 
 const NODE_COLORS = {
@@ -14,11 +14,29 @@ const NODE_COLORS = {
   sfx: "#EC8B88",
 };
 
+const ORBIT_RADII = {
+  scene: 122,
+  location: 204,
+  character: 268,
+  sfx: 292,
+};
+
 function lightClass(tod) {
   const t = String(tod || "").toUpperCase();
   if (t.includes("NIGHT")) return "night";
   if (["DAWN", "DUSK", "SUNSET", "SUNRISE", "MAGIC"].some((w) => t.includes(w))) return "magic";
   return "day";
+}
+
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
 }
 
 export function buildProjectGraph(project) {
@@ -51,18 +69,18 @@ export function buildProjectGraph(project) {
     }
   }
 
-  // Central film node
+  // Central liquid-glass Fellow Films emblem hub
   addNode({
     id: "film:root",
     kind: "film",
     label: title,
-    radius: 17,
+    radius: 30,
     color: NODE_COLORS.film,
     x: 0,
     y: 0,
     vx: 0,
     vy: 0,
-    fixed: false,
+    targetRadius: 0,
     meta: {
       title,
       subtitle: `${scenes.length} scenes • ${((project.schedule && project.schedule.days) || []).length} shoot days`,
@@ -74,11 +92,18 @@ export function buildProjectGraph(project) {
     },
   });
 
-  // Ring seed positions so graph unfolds gracefully immediately
+  // Track angle anchors so secondary nodes sit neatly near their linked scenes
+  const angleSums = new Map();
+  function recordAngle(id, angle) {
+    const cur = angleSums.get(id) || { sx: 0, sy: 0 };
+    cur.sx += Math.cos(angle);
+    cur.sy += Math.sin(angle);
+    angleSums.set(id, cur);
+  }
+
   const sceneCount = Math.max(1, scenes.length);
   scenes.forEach((sc, idx) => {
     const angle = (idx / sceneCount) * Math.PI * 2 - Math.PI / 2;
-    const dist = 128;
     const kd = lightClass(sc.time_of_day);
     const bd = breakdowns.get(sc.number) || {};
     const sl = shotlists.get(sc.number) || {};
@@ -93,12 +118,13 @@ export function buildProjectGraph(project) {
       sceneNumber: sc.number,
       label: `Sc ${sc.number}`,
       sublabel: sc.location || "",
-      radius: 8.5 + cx * 1.35,
+      radius: 9.5 + cx * 1.25,
       color: NODE_COLORS[kd],
-      x: Math.cos(angle) * dist,
-      y: Math.sin(angle) * dist,
+      x: Math.cos(angle) * ORBIT_RADII.scene,
+      y: Math.sin(angle) * ORBIT_RADII.scene,
       vx: 0,
       vy: 0,
+      targetRadius: ORBIT_RADII.scene,
       meta: {
         title: `Sc ${sc.number}: ${sc.heading}`,
         subtitle: `${kd.toUpperCase()} • Complexity ${cx}/5 • ${scDays.length ? `Day ${scDays.join(", ")}` : "Unscheduled"}`,
@@ -113,91 +139,110 @@ export function buildProjectGraph(project) {
     });
     addEdge("film:root", scId, "core");
 
-    // Location node
+    // Location hubs (middle orbital ring)
     const locName = (sc.location || "").trim();
     if (locName) {
       const locId = `loc:${locName.toLowerCase()}`;
       if (!nodeMap.has(locId)) {
-        const a = angle + 0.25;
         addNode({
           id: locId,
           kind: "location",
           label: locName,
-          radius: 7.5,
+          radius: 8.5,
           color: NODE_COLORS.location,
-          x: Math.cos(a) * 218,
-          y: Math.sin(a) * 218,
+          x: Math.cos(angle) * ORBIT_RADII.location,
+          y: Math.sin(angle) * ORBIT_RADII.location,
           vx: 0,
           vy: 0,
-          meta: {
-            title: locName,
-            subtitle: "Location Hub",
-            details: [],
-          },
+          targetRadius: ORBIT_RADII.location,
+          meta: { title: locName, subtitle: "Location Hub", details: [] },
         });
       }
+      recordAngle(locId, angle);
       const ln = nodeMap.get(locId);
       ln.meta.details.push(`Sc ${sc.number} (${kd.toUpperCase()})`);
-      ln.radius = Math.min(13, 6.5 + ln.meta.details.length * 1.4);
+      ln.radius = Math.min(13.5, 7.5 + ln.meta.details.length * 1.4);
       addEdge(scId, locId, "location");
     }
 
-    // Character nodes
-    const chars = Array.from(new Set([...(sc.characters || []), ...(bd.cast || [])].map((c) => c.trim().toUpperCase()).filter(Boolean)));
+    // Character orbs (outer orbital ring)
+    const chars = Array.from(
+      new Set([...(sc.characters || []), ...(bd.cast || [])].map((c) => c.trim().toUpperCase()).filter(Boolean))
+    );
     chars.forEach((ch, ci) => {
       const chId = `char:${ch}`;
       if (!nodeMap.has(chId)) {
-        const a = angle - 0.35 + ci * 0.18;
+        const a = angle + (ci - (chars.length - 1) / 2) * 0.24;
         addNode({
           id: chId,
           kind: "character",
           label: ch,
-          radius: 7,
+          radius: 8,
           color: NODE_COLORS.character,
-          x: Math.cos(a) * 238,
-          y: Math.sin(a) * 238,
+          x: Math.cos(a) * ORBIT_RADII.character,
+          y: Math.sin(a) * ORBIT_RADII.character,
           vx: 0,
           vy: 0,
-          meta: {
-            title: ch,
-            subtitle: "Cast Character",
-            details: [],
-          },
+          targetRadius: ORBIT_RADII.character,
+          meta: { title: ch, subtitle: "Cast Character", details: [] },
         });
       }
+      recordAngle(chId, angle);
       const cn = nodeMap.get(chId);
       cn.meta.details.push(`Appears in Sc ${sc.number}`);
-      cn.radius = Math.min(13.5, 6 + cn.meta.details.length * 1.0);
+      cn.radius = Math.min(14, 7 + cn.meta.details.length * 1.0);
       addEdge(scId, chId, "cast");
     });
 
-    // SFX / Hazard nodes
-    const hazards = [...new Set([...(bd.sfx || []), ...(bd.vehicles || []), ...(bd.stunts || [])].map((x) => x.trim().toLowerCase()).filter(Boolean))];
+    // SFX / Vehicle / Stunt diamonds (outer ring)
+    const hazards = Array.from(
+      new Set(
+        [...(bd.sfx || []), ...(bd.vehicles || []), ...(bd.stunts || [])]
+          .map((x) => x.trim().toLowerCase())
+          .filter(Boolean)
+      )
+    );
     hazards.forEach((hz, hi) => {
       const hzId = `sfx:${hz}`;
       if (!nodeMap.has(hzId)) {
-        const a = angle + 0.42 + hi * 0.16;
+        const a = angle + (hi - (hazards.length - 1) / 2) * 0.16;
         addNode({
           id: hzId,
           kind: "sfx",
           label: hz,
-          radius: 5.8,
+          radius: 6.5,
           color: NODE_COLORS.sfx,
-          x: Math.cos(a) * 268,
-          y: Math.sin(a) * 268,
+          x: Math.cos(a) * ORBIT_RADII.sfx,
+          y: Math.sin(a) * ORBIT_RADII.sfx,
           vx: 0,
           vy: 0,
-          meta: {
-            title: hz.toUpperCase(),
-            subtitle: "SFX / Vehicle / Safety Element",
-            details: [],
-          },
+          targetRadius: ORBIT_RADII.sfx,
+          meta: { title: hz.toUpperCase(), subtitle: "SFX / Vehicle / Safety Element", details: [] },
         });
       }
+      recordAngle(hzId, angle);
       nodeMap.get(hzId).meta.details.push(`Required in Sc ${sc.number}`);
       addEdge(scId, hzId, "sfx");
     });
   });
+
+  // Evenly distribute nodes within each orbital ring sorted by average linked scene angle
+  for (const kind of ["location", "character", "sfx"]) {
+    const group = nodes.filter((n) => n.kind === kind);
+    if (!group.length) continue;
+    group.sort((a, b) => {
+      const sa = angleSums.get(a.id) || { sx: 1, sy: 0 };
+      const sb = angleSums.get(b.id) || { sx: 1, sy: 0 };
+      return Math.atan2(sa.sy, sa.sx) - Math.atan2(sb.sy, sb.sx);
+    });
+    const phase = kind === "location" ? 0.2 : kind === "character" ? -0.35 : 0.12;
+    const rad = ORBIT_RADII[kind];
+    group.forEach((n, i) => {
+      const a = (i / group.length) * Math.PI * 2 - Math.PI / 2 + phase;
+      n.x = Math.cos(a) * rad;
+      n.y = Math.sin(a) * rad;
+    });
+  }
 
   return { nodes, edges };
 }
@@ -206,7 +251,12 @@ export function mountObsidianGraph(canvas, project, { onSelect, filters = null }
   const ctx = canvas.getContext("2d");
   const { nodes, edges } = buildProjectGraph(project);
 
-  // Build adjacency map for instant Obsidian-style neighbor highlighting
+  // Load the liquid-glass Fellow Films emblem for the center hub node
+  const hubLogo = new Image();
+  let hubLogoLoaded = false;
+  hubLogo.onload = () => { hubLogoLoaded = true; };
+  hubLogo.src = "/static/logo.jpg";
+
   const adj = new Map();
   for (const n of nodes) adj.set(n.id, new Set([n.id]));
   for (const e of edges) {
@@ -216,11 +266,11 @@ export function mountObsidianGraph(canvas, project, { onSelect, filters = null }
 
   const state = {
     width: 800,
-    height: 520,
+    height: 540,
     dpr: Math.min(window.devicePixelRatio || 1, 2),
     panX: 0,
     panY: 0,
-    zoom: 1,
+    zoom: 0.92,
     hoveredId: null,
     selectedId: null,
     draggingNode: null,
@@ -233,11 +283,17 @@ export function mountObsidianGraph(canvas, project, { onSelect, filters = null }
     filters: filters || { film: true, scene: true, character: true, location: true, sfx: true },
     rafId: 0,
     disposed: false,
-    tick: 0,
+    userDragged: new Set(),
   };
 
   function visible(n) {
     return Boolean(state.filters[n.kind] ?? true);
+  }
+
+  function fitZoom() {
+    const minDim = Math.min(state.width, state.height);
+    // Keep outer ring neatly framed on both desktop and mobile screens
+    return Math.max(0.52, Math.min(1.08, minDim / 680));
   }
 
   function resize() {
@@ -249,6 +305,9 @@ export function mountObsidianGraph(canvas, project, { onSelect, filters = null }
     canvas.height = state.height * state.dpr;
     canvas.style.width = `${state.width}px`;
     canvas.style.height = `${state.height}px`;
+    if (state.panX === 0 && state.panY === 0) {
+      state.zoom = fitZoom();
+    }
   }
 
   function worldToScreen(x, y) {
@@ -271,10 +330,8 @@ export function mountObsidianGraph(canvas, project, { onSelect, filters = null }
     let bestDist = Infinity;
     for (const n of nodes) {
       if (!visible(n)) continue;
-      const dx = n.x - wx;
-      const dy = n.y - wy;
-      const dist = Math.hypot(dx, dy);
-      const hitR = n.radius + 9 / state.zoom;
+      const dist = Math.hypot(n.x - wx, n.y - wy);
+      const hitR = n.radius + 10 / state.zoom;
       if (dist <= hitR && dist < bestDist) {
         best = n;
         bestDist = dist;
@@ -288,49 +345,47 @@ export function mountObsidianGraph(canvas, project, { onSelect, filters = null }
     const nLen = visNodes.length;
     const nodeById = new Map(nodes.map((n) => [n.id, n]));
 
-    // Repulsion between visible nodes
+    // Soft collision separation so nodes and labels stay neat and legible
     for (let i = 0; i < nLen; i++) {
       const a = visNodes[i];
       for (let j = i + 1; j < nLen; j++) {
         const b = visNodes[j];
         let dx = b.x - a.x;
         let dy = b.y - a.y;
-        let d2 = dx * dx + dy * dy;
-        if (d2 < 1) {
+        let dist = Math.hypot(dx, dy);
+        if (dist < 0.5) {
           dx = (Math.random() - 0.5) * 2;
           dy = (Math.random() - 0.5) * 2;
-          d2 = 4;
+          dist = Math.max(0.5, Math.hypot(dx, dy));
         }
-        const dist = Math.sqrt(d2);
-        const force = 2200 / d2;
-        const fx = (dx / dist) * force;
-        const fy = (dy / dist) * force;
-        a.vx -= fx;
-        a.vy -= fy;
-        b.vx += fx;
-        b.vy += fy;
+        const minGap = a.radius + b.radius + (a.kind === "film" || b.kind === "film" ? 56 : 42);
+        if (dist < minGap) {
+          const push = (minGap - dist) * 0.085;
+          const fx = (dx / dist) * push;
+          const fy = (dy / dist) * push;
+          if (a.kind !== "film" && state.draggingNode !== a) { a.vx -= fx; a.vy -= fy; }
+          if (b.kind !== "film" && state.draggingNode !== b) { b.vx += fx; b.vy += fy; }
+        }
       }
     }
 
-    // Spring attraction along edges
+    // Gentle attraction along connected edges
     for (const e of edges) {
       const a = nodeById.get(e.source);
       const b = nodeById.get(e.target);
       if (!a || !b || !visible(a) || !visible(b)) continue;
-      const target = e.kind === "core" ? 116 : e.kind === "location" ? 102 : e.kind === "cast" ? 114 : 88;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const dist = Math.max(1, Math.hypot(dx, dy));
-      const k = (dist - target) * 0.022;
-      const fx = (dx / dist) * k;
-      const fy = (dy / dist) * k;
-      a.vx += fx;
-      a.vy += fy;
-      b.vx -= fx;
-      b.vy -= fy;
+      const ideal = e.kind === "core" ? ORBIT_RADII.scene : e.kind === "location" ? 96 : e.kind === "cast" ? 132 : 152;
+      const pull = (dist - ideal) * 0.004;
+      const fx = (dx / dist) * pull;
+      const fy = (dy / dist) * pull;
+      if (a.kind !== "film" && state.draggingNode !== a) { a.vx += fx; a.vy += fy; }
+      if (b.kind !== "film" && state.draggingNode !== b) { b.vx -= fx; b.vy -= fy; }
     }
 
-      // Gentle centering gravity + damping
+    // Soft orbital radius anchoring keeps the constellation cleanly layered & aligned
     for (const n of visNodes) {
       if (state.draggingNode === n) {
         n.vx = 0;
@@ -339,30 +394,85 @@ export function mountObsidianGraph(canvas, project, { onSelect, filters = null }
       }
       if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) { n.x = 0; n.y = 0; }
       if (!Number.isFinite(n.vx) || !Number.isFinite(n.vy)) { n.vx = 0; n.vy = 0; }
-      const g = n.kind === "film" ? 0.032 : 0.0045;
-      n.vx -= n.x * g;
-      n.vy -= n.y * g;
-      n.vx *= 0.84;
-      n.vy *= 0.84;
-      n.x += Math.max(-8, Math.min(8, n.vx));
-      n.y += Math.max(-8, Math.min(8, n.vy));
+
+      if (n.kind === "film") {
+        n.vx += -n.x * 0.14;
+        n.vy += -n.y * 0.14;
+      } else if (!state.userDragged.has(n.id) && n.targetRadius > 0) {
+        const curR = Math.max(1, Math.hypot(n.x, n.y));
+        const rErr = n.targetRadius - curR;
+        n.vx += (n.x / curR) * rErr * 0.06;
+        n.vy += (n.y / curR) * rErr * 0.06;
+      }
+      n.vx *= 0.78;
+      n.vy *= 0.78;
+      n.x += Math.max(-6, Math.min(6, n.vx));
+      n.y += Math.max(-6, Math.min(6, n.vy));
     }
+  }
+
+  function drawLabelPill(text, sx, sy, { active = false, isFilm = false, fontSize = 10.5 } = {}) {
+    ctx.font = `${isFilm || active ? "600" : "500"} ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif`;
+    const metrics = ctx.measureText(text);
+    const padX = isFilm ? 10 : 6;
+    const boxW = metrics.width + padX * 2;
+    const boxH = fontSize + (isFilm ? 9 : 6);
+    const bx = sx - boxW / 2;
+    const by = sy;
+
+    drawRoundedRect(ctx, bx, by, boxW, boxH, boxH / 2);
+    ctx.fillStyle = isFilm
+      ? "rgba(11, 22, 42, 0.92)"
+      : active
+      ? "rgba(16, 30, 56, 0.94)"
+      : "rgba(8, 16, 30, 0.74)";
+    ctx.fill();
+    ctx.lineWidth = isFilm || active ? 1 : 0.7;
+    ctx.strokeStyle = isFilm
+      ? "rgba(223, 192, 91, 0.55)"
+      : active
+      ? "rgba(255, 255, 255, 0.35)"
+      : "rgba(255, 255, 255, 0.09)";
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = isFilm ? "#F4DC82" : active ? "#FFFFFF" : "#D4E0F5";
+    ctx.fillText(text, sx, by + boxH / 2 + 0.4);
   }
 
   function draw() {
     ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
     ctx.clearRect(0, 0, state.width, state.height);
 
-    // Subtle Obsidian dot-grid background synced with pan/zoom
+    // Subtle Obsidian dot-grid synced with pan/zoom
     const grid = 28 * Math.max(0.6, Math.min(1.6, state.zoom));
     const ox = ((state.width / 2 + state.panX) % grid + grid) % grid;
     const oy = ((state.height / 2 + state.panY) % grid + grid) % grid;
-    ctx.fillStyle = "rgba(155, 184, 232, 0.09)";
+    ctx.fillStyle = "rgba(155, 184, 232, 0.085)";
     for (let x = ox; x < state.width; x += grid) {
       for (let y = oy; y < state.height; y += grid) {
-        ctx.fillRect(x, y, 1.3, 1.3);
+        ctx.fillRect(x, y, 1.25, 1.25);
       }
     }
+
+    // Precision concentric orbital guide rings centered on the hub logo
+    const center = worldToScreen(0, 0);
+    ctx.save();
+    for (const [key, rad] of Object.entries(ORBIT_RADII)) {
+      if (key === "sfx" && !state.filters.sfx) continue;
+      if (key === "character" && !state.filters.character) continue;
+      if (key === "location" && !state.filters.location) continue;
+      if (key === "scene" && !state.filters.scene) continue;
+      const sr = rad * state.zoom;
+      ctx.beginPath();
+      ctx.arc(center.sx, center.sy, sr, 0, Math.PI * 2);
+      ctx.strokeStyle = key === "scene" ? "rgba(223, 192, 91, 0.14)" : "rgba(130, 165, 224, 0.085)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash(key === "sfx" ? [3, 6] : []);
+      ctx.stroke();
+    }
+    ctx.restore();
 
     const focusId = state.hoveredId || state.selectedId;
     const focusSet = focusId ? adj.get(focusId) : null;
@@ -383,88 +493,130 @@ export function mountObsidianGraph(canvas, project, { onSelect, filters = null }
       if (focusSet) {
         if (connected) {
           ctx.strokeStyle = a.id === focusId ? a.color : b.color;
-          ctx.globalAlpha = 0.72;
-          ctx.lineWidth = 1.65;
+          ctx.globalAlpha = 0.78;
+          ctx.lineWidth = e.kind === "core" ? 1.85 : 1.5;
         } else {
-          ctx.strokeStyle = "rgba(143, 163, 196, 0.25)";
-          ctx.globalAlpha = 0.14;
-          ctx.lineWidth = 0.9;
+          ctx.strokeStyle = "rgba(143, 163, 196, 0.22)";
+          ctx.globalAlpha = 0.1;
+          ctx.lineWidth = 0.8;
         }
       } else {
-        ctx.strokeStyle = e.kind === "core" ? "rgba(223, 192, 91, 0.34)" : "rgba(143, 163, 196, 0.28)";
-        ctx.globalAlpha = e.kind === "core" ? 0.55 : 0.42;
-        ctx.lineWidth = e.kind === "core" ? 1.25 : 0.95;
+        ctx.strokeStyle = e.kind === "core" ? "rgba(223, 192, 91, 0.34)" : "rgba(143, 163, 196, 0.24)";
+        ctx.globalAlpha = e.kind === "core" ? 0.56 : 0.38;
+        ctx.lineWidth = e.kind === "core" ? 1.3 : 0.9;
       }
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
 
-    // Draw nodes
-    for (const n of nodes) {
-      if (!visible(n)) continue;
+    // Draw secondary nodes first, then center hub emblem cleanly on top
+    const drawOrder = nodes.filter((n) => visible(n) && n.kind !== "film");
+    const filmNode = nodes.find((n) => n.kind === "film" && visible(n));
+    if (filmNode) drawOrder.push(filmNode);
+
+    for (const n of drawOrder) {
       const p = worldToScreen(n.x, n.y);
-      const r = n.radius * Math.max(0.75, Math.min(1.5, state.zoom));
+      const r = n.radius * Math.max(0.76, Math.min(1.4, state.zoom));
       const inFocus = !focusSet || focusSet.has(n.id);
       const isActive = n.id === state.hoveredId || n.id === state.selectedId;
 
       ctx.save();
-      ctx.globalAlpha = inFocus ? 1 : 0.18;
+      ctx.globalAlpha = inFocus ? 1 : 0.16;
 
-      // Ambient obsidian glow halo
-      if (isActive || n.kind === "film" || (focusSet && inFocus)) {
-        const glowR = isActive ? r * 2.9 : n.kind === "film" ? r * 2.6 : r * 2.0;
-        const grad = ctx.createRadialGradient(p.sx, p.sy, r * 0.2, p.sx, p.sy, glowR);
-        grad.addColorStop(0, n.color);
-        grad.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.globalAlpha = isActive ? 0.42 : n.kind === "film" ? 0.28 : 0.18;
-        ctx.fillStyle = grad;
+      if (n.kind === "film") {
+        // Soft ambient golden-cobalt aura behind the Fellow Films liquid-glass emblem
+        const aura = ctx.createRadialGradient(p.sx, p.sy, r * 0.4, p.sx, p.sy, r * 2.45);
+        aura.addColorStop(0, "rgba(223, 192, 91, 0.34)");
+        aura.addColorStop(0.55, "rgba(56, 102, 173, 0.22)");
+        aura.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = aura;
         ctx.beginPath();
-        ctx.arc(p.sx, p.sy, glowR, 0, Math.PI * 2);
+        ctx.arc(p.sx, p.sy, r * 2.45, 0, Math.PI * 2);
         ctx.fill();
-        ctx.globalAlpha = inFocus ? 1 : 0.18;
-      }
 
-      // Node geometry by category (subtle visual semantics)
-      ctx.fillStyle = n.color;
-      ctx.beginPath();
-      if (n.kind === "sfx") {
-        // Diamond for SFX/safety elements
-        ctx.moveTo(p.sx, p.sy - r * 1.15);
-        ctx.lineTo(p.sx + r * 1.15, p.sy);
-        ctx.lineTo(p.sx, p.sy + r * 1.15);
-        ctx.lineTo(p.sx - r * 1.15, p.sy);
-        ctx.closePath();
-      } else if (n.kind === "location") {
-        // Hexagon for location hubs
-        for (let k = 0; k < 6; k++) {
-          const ang = (k * Math.PI) / 3 - Math.PI / 6;
-          const hx = p.sx + Math.cos(ang) * r * 1.05;
-          const hy = p.sy + Math.sin(ang) * r * 1.05;
-          if (k === 0) ctx.moveTo(hx, hy);
-          else ctx.lineTo(hx, hy);
-        }
-        ctx.closePath();
-      } else {
+        // Outer precision gold ring
+        ctx.beginPath();
+        ctx.arc(p.sx, p.sy, r + 4.5, 0, Math.PI * 2);
+        ctx.strokeStyle = isActive ? "rgba(255, 240, 175, 0.95)" : "rgba(223, 192, 91, 0.58)";
+        ctx.lineWidth = isActive ? 2 : 1.3;
+        ctx.stroke();
+
+        // Clipped liquid-glass Fellow Films emblem inside orb
+        ctx.save();
+        ctx.beginPath();
         ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2);
-      }
-      ctx.fill();
+        ctx.closePath();
+        ctx.clip();
+        if (hubLogoLoaded) {
+          const imgS = r * 2.52;
+          ctx.drawImage(hubLogo, p.sx - imgS / 2, p.sy - imgS / 2, imgS, imgS);
+        } else {
+          ctx.fillStyle = "#1D3760";
+          ctx.fillRect(p.sx - r, p.sy - r, r * 2, r * 2);
+        }
+        // Subtle liquid-glass specular sheen
+        const sheen = ctx.createLinearGradient(p.sx - r, p.sy - r, p.sx + r, p.sy + r);
+        sheen.addColorStop(0, "rgba(255, 255, 255, 0.34)");
+        sheen.addColorStop(0.45, "rgba(255, 255, 255, 0)");
+        sheen.addColorStop(1, "rgba(124, 164, 236, 0.16)");
+        ctx.fillStyle = sheen;
+        ctx.fillRect(p.sx - r, p.sy - r, r * 2, r * 2);
+        ctx.restore();
 
-      // Liquid-glass inner rim highlight
-      ctx.lineWidth = isActive ? 2.2 : 1.1;
-      ctx.strokeStyle = isActive ? "#FFFFFF" : "rgba(255, 255, 255, 0.34)";
-      ctx.stroke();
+        // Crisp inner glass rim
+        ctx.beginPath();
+        ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
 
-      // Labels (always show when hovered/selected, otherwise obey toggle)
-      if (state.showLabels || isActive || n.kind === "film" || (focusSet && inFocus)) {
-        const fontSize = n.kind === "film" ? 12.5 : isActive ? 12 : 10.5;
-        ctx.font = `${n.kind === "film" || isActive ? "600" : "500"} ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "top";
-        const label = n.label.length > 22 && !isActive ? `${n.label.slice(0, 20)}…` : n.label;
-        ctx.fillStyle = "rgba(8, 15, 28, 0.78)";
-        ctx.fillText(label, p.sx + 0.5, p.sy + r + 5.5);
-        ctx.fillStyle = isActive ? "#FFFFFF" : n.kind === "film" ? "#F4DE8A" : "#D6E1F4";
-        ctx.fillText(label, p.sx, p.sy + r + 5);
+        drawLabelPill(n.label, p.sx, p.sy + r + 9, { isFilm: true, active: isActive, fontSize: 11.5 });
+      } else {
+        // Luminous glow halo for active/focused nodes
+        if (isActive || (focusSet && inFocus)) {
+          const glowR = isActive ? r * 2.8 : r * 2.0;
+          const grad = ctx.createRadialGradient(p.sx, p.sy, r * 0.2, p.sx, p.sy, glowR);
+          grad.addColorStop(0, n.color);
+          grad.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.globalAlpha = isActive ? 0.42 : 0.2;
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy, glowR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = inFocus ? 1 : 0.16;
+        }
+
+        // Shape taxonomy: diamonds (SFX), hexagons (Locations), circles (Scenes/Cast)
+        ctx.fillStyle = n.color;
+        ctx.beginPath();
+        if (n.kind === "sfx") {
+          ctx.moveTo(p.sx, p.sy - r * 1.15);
+          ctx.lineTo(p.sx + r * 1.15, p.sy);
+          ctx.lineTo(p.sx, p.sy + r * 1.15);
+          ctx.lineTo(p.sx - r * 1.15, p.sy);
+          ctx.closePath();
+        } else if (n.kind === "location") {
+          for (let k = 0; k < 6; k++) {
+            const ang = (k * Math.PI) / 3 - Math.PI / 6;
+            const hx = p.sx + Math.cos(ang) * r * 1.05;
+            const hy = p.sy + Math.sin(ang) * r * 1.05;
+            if (k === 0) ctx.moveTo(hx, hy);
+            else ctx.lineTo(hx, hy);
+          }
+          ctx.closePath();
+        } else {
+          ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2);
+        }
+        ctx.fill();
+
+        ctx.lineWidth = isActive ? 2.2 : 1.1;
+        ctx.strokeStyle = isActive ? "#FFFFFF" : "rgba(255, 255, 255, 0.36)";
+        ctx.stroke();
+
+        if (state.showLabels || isActive || (focusSet && inFocus)) {
+          const text = n.label.length > 20 && !isActive ? `${n.label.slice(0, 18)}…` : n.label;
+          drawLabelPill(text, p.sx, p.sy + r + 5, { active: isActive, fontSize: isActive ? 11.5 : 10 });
+        }
       }
 
       ctx.restore();
@@ -473,10 +625,7 @@ export function mountObsidianGraph(canvas, project, { onSelect, filters = null }
 
   function loop() {
     if (state.disposed) return;
-    if (!state.paused) {
-      stepPhysics();
-      state.tick += 1;
-    }
+    if (!state.paused) stepPhysics();
     draw();
     state.rafId = requestAnimationFrame(loop);
   }
@@ -495,11 +644,11 @@ export function mountObsidianGraph(canvas, project, { onSelect, filters = null }
     const hit = pickNode(x, y);
     if (hit) {
       state.draggingNode = hit;
-      canvas.style.cursor = "grabbing";
+      state.userDragged.add(hit.id);
     } else {
       state.panning = true;
-      canvas.style.cursor = "grabbing";
     }
+    canvas.style.cursor = "grabbing";
   }
 
   function onPointerMove(e) {
@@ -541,7 +690,7 @@ export function mountObsidianGraph(canvas, project, { onSelect, filters = null }
   function onWheel(e) {
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.1 : 0.91;
-    state.zoom = Math.max(0.45, Math.min(2.6, state.zoom * factor));
+    state.zoom = Math.max(0.42, Math.min(2.6, state.zoom * factor));
   }
 
   const ro = new ResizeObserver(() => resize());
@@ -554,8 +703,7 @@ export function mountObsidianGraph(canvas, project, { onSelect, filters = null }
   canvas.addEventListener("wheel", onWheel, { passive: false });
 
   resize();
-  // Pre-warm physics so the constellation opens already balanced
-  for (let i = 0; i < 45; i++) stepPhysics();
+  for (let i = 0; i < 65; i++) stepPhysics();
   loop();
 
   return {
@@ -569,9 +717,10 @@ export function mountObsidianGraph(canvas, project, { onSelect, filters = null }
     setLabels(show) { state.showLabels = show; },
     setPaused(p) { state.paused = p; },
     recenter() {
+      state.userDragged.clear();
       state.panX = 0;
       state.panY = 0;
-      state.zoom = 1;
+      state.zoom = fitZoom();
     },
     dispose() {
       state.disposed = true;
