@@ -171,8 +171,13 @@ code, .mono {
 .side-nav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   flex: 1;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.side-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .nav-btn {
@@ -187,7 +192,7 @@ code, .mono {
   color: var(--muted);
   font-size: 0.9rem;
   font-weight: 500;
-  padding: 11px 13px;
+  padding: 9px 13px;
   border-radius: var(--radius-sm);
   cursor: pointer;
   text-align: left;
@@ -1996,10 +2001,15 @@ tr:last-child td { border-bottom: 0; }
   .btn { min-height: 44px; }
 }
 
+.btn-short-lbl { display: none; }
+
 @media (max-width: 520px) {
   #installBtn { display: none !important; }
-  .topbar-actions { gap: 6px; }
+  .btn-full-lbl { display: none; }
+  .btn-short-lbl { display: inline; }
+  .topbar-actions { gap: 5px; }
   .topbar-actions .icon-btn,
-  .topbar-actions .mobile-studio-btn { width: 34px; height: 34px; }
-  .topbar-actions .btn-sm { min-height: 36px; padding: 0 11px; font-size: 0.78rem; }
+  .topbar-actions .mobile-studio-btn { width: 32px; height: 32px; }
+  .role-pill-btn { height: 32px; padding: 0 8px; font-size: 0.64rem; }
+  .topbar-actions .btn-sm { min-height: 32px; padding: 0 10px; font-size: 0.76rem; }
 }

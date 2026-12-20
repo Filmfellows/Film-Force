@@ -8,6 +8,8 @@ const state = {
   projects: [],
   activeProject: null,
   pollingTimer: null,
+  activeJobId: null,
+  jobBusy: false,
   deferredInstall: null,
   graphCtrl: null,
   graphFilters: { film: true, scene: true, character: true, location: true, sfx: true },
@@ -233,6 +235,21 @@ function renderNoProject() {
   `;
 }
 
+function duplicateProjectIds() {
+  const seen = new Set();
+  const dupes = [];
+  // state.projects is already sorted newest-first (updated_at DESC)
+  for (const p of state.projects) {
+    const key = String(p.title || "").trim().toLowerCase();
+    if (seen.has(key)) {
+      dupes.push(p);
+    } else {
+      seen.add(key);
+    }
+  }
+  return dupes;
+}
+
 function renderProjects() {
   if (!state.projects.length) {
     return renderNoProject();
@@ -241,6 +258,7 @@ function renderProjects() {
   const canDel = can("delete_project");
   const canShots = can("view_shots");
   const canBudget = can("view_budget");
+  const dupes = canDel ? duplicateProjectIds() : [];
   const cards = state.projects.map((p) => {
     const isSel = state.activeProject && state.activeProject.id === p.id;
     return `
@@ -250,7 +268,7 @@ function renderProjects() {
             <h3 class="card-title">${esc(p.title)}</h3>
             <div class="card-sub">${esc(p.source_filename)} • ${esc(fmtDate(p.updated_at))}</div>
           </div>
-          <span class="pill ${p.offline ? "pill-muted" : "pill-ok"}">${esc(p.offline ? "Offline" : p.provider)}</span>
+          <span class="pill ${isSel ? "pill-ok" : "pill-muted"}">${esc(isSel ? "Active" : p.offline ? "Offline" : p.provider)}</span>
         </div>
         <div class="tag-row">
           <span class="tag">${esc(p.scene_count)} scenes</span>
@@ -264,7 +282,7 @@ function renderProjects() {
           ${canBudget && p.estimated_cost_usd > 0 ? `• Est. <strong>${esc(fmtUsd(p.estimated_cost_usd))}</strong>` : ""}
         </div>
         <div class="btn-group">
-          <button class="btn btn-primary btn-sm" data-action="open-project" data-id="${esc(p.id)}" type="button">Open</button>
+          <button class="btn ${isSel ? "btn-secondary" : "btn-primary"} btn-sm" data-action="open-project" data-id="${esc(p.id)}" type="button">${isSel ? "View Schedule" : "Open"}</button>
           <a class="btn btn-secondary btn-sm" href="/api/projects/${esc(p.id)}/export/schedule.md">MD</a>
           ${canShots ? `<a class="btn btn-secondary btn-sm" href="/api/projects/${esc(p.id)}/export/shotlist.csv">CSV</a>` : ""}
           ${canDel ? `<button class="btn btn-danger btn-sm" data-action="delete-project" data-id="${esc(p.id)}" data-title="${esc(p.title)}" type="button">Delete</button>` : ""}
@@ -274,13 +292,14 @@ function renderProjects() {
   }).join("");
   return `
     <div class="toolbar">
-      <div class="kv-line"><strong>${state.projects.length}</strong> production(s) available</div>
-      ${canUpload ? `
-        <div class="btn-group">
-          <button class="btn btn-secondary btn-sm" data-action="quick-demo" type="button">+ Demo Project</button>
-          <button class="btn btn-primary btn-sm" data-action="open-modal" type="button">+ Upload Script</button>
-        </div>
-      ` : ""}
+      <div class="kv-line"><strong>${state.projects.length}</strong> production(s)</div>
+      <div class="btn-group">
+        ${dupes.length ? `<button class="btn btn-warn btn-sm" data-action="clean-dupes" type="button">Clean ${dupes.length} Duplicate(s)</button>` : ""}
+        ${canUpload ? `
+          <button class="btn btn-secondary btn-sm" data-action="quick-demo" type="button" ${state.jobBusy ? "disabled" : ""}>${state.jobBusy ? "Building..." : "+ Demo"}</button>
+          <button class="btn btn-primary btn-sm" data-action="open-modal" type="button" ${state.jobBusy ? "disabled" : ""}>+ Upload Script</button>
+        ` : ""}
+      </div>
     </div>
     <div class="card-grid">${cards}</div>
   `;
@@ -839,14 +858,15 @@ function mountGraphIfActive() {
   if (recBtn) recBtn.onclick = () => state.graphCtrl?.recenter();
 }
 
-function render() {
+function render(opts = {}) {
+  const skipAnim = Boolean(opts.skipAnim);
   if (state.graphCtrl) {
     state.graphCtrl.dispose();
     state.graphCtrl = null;
   }
   updateChrome();
   const root = document.getElementById("mainContent");
-  root.classList.remove("view-enter");
+  if (!skipAnim) root.classList.remove("view-enter");
   switch (state.tab) {
     case "projects":
       root.innerHTML = renderProjects();
@@ -885,9 +905,11 @@ function render() {
     default:
       root.innerHTML = renderProjects();
   }
-  // Trigger smooth cross-fade + gentle lift transition on every tab switch
-  void root.offsetWidth;
-  root.classList.add("view-enter");
+  if (!skipAnim) {
+    // Trigger smooth cross-fade + gentle lift transition on tab switch
+    void root.offsetWidth;
+    root.classList.add("view-enter");
+  }
   bindDynamicForms();
 }
 
@@ -1128,27 +1150,45 @@ function hideJobBanner() {
 
 function pollJob(jobId) {
   if (state.pollingTimer) clearInterval(state.pollingTimer);
+  state.activeJobId = jobId;
+  state.jobBusy = true;
+  if (state.tab === "projects") render({ skipAnim: true });
+
+  const stopPolling = () => {
+    if (state.pollingTimer) {
+      clearInterval(state.pollingTimer);
+      state.pollingTimer = null;
+    }
+    state.activeJobId = null;
+    state.jobBusy = false;
+  };
+
   const tick = async () => {
+    if (state.activeJobId !== jobId) return;
     try {
       const job = await apiJson(`/api/jobs/${jobId}`);
+      if (state.activeJobId !== jobId) return;
       showJobBanner(job);
       if (job.status === "completed") {
-        clearInterval(state.pollingTimer);
-        state.pollingTimer = null;
+        stopPolling();
         setTimeout(hideJobBanner, 1800);
         await refreshProjects();
         if (job.project_id) {
-          await openProject(job.project_id, "schedule");
+          state.activeProject = await apiJson(`/api/projects/${job.project_id}`);
+          await refreshBoard();
         }
+        // Only stay/switch naturally — never yank user off another tab mid-work!
+        render({ skipAnim: state.tab !== "projects" });
         toast(job.message || "Production ready!", "ok");
       } else if (job.status === "failed") {
-        clearInterval(state.pollingTimer);
-        state.pollingTimer = null;
+        stopPolling();
+        if (state.tab === "projects") render({ skipAnim: true });
         toast(job.error || "Pipeline failed.", "err");
       }
     } catch (err) {
-      clearInterval(state.pollingTimer);
-      state.pollingTimer = null;
+      if (state.activeJobId !== jobId) return;
+      stopPolling();
+      if (state.tab === "projects") render({ skipAnim: true });
       toast(err.message, "err");
     }
   };
@@ -1157,6 +1197,12 @@ function pollJob(jobId) {
 }
 
 async function runDemo(opts = {}) {
+  if (state.jobBusy) {
+    toast("A production is already building — please wait.", "err");
+    return;
+  }
+  state.jobBusy = true;
+  if (state.tab === "projects") render({ skipAnim: true });
   try {
     const job = await apiJson("/api/projects/demo", {
       method: "POST",
@@ -1172,6 +1218,8 @@ async function runDemo(opts = {}) {
     closeModal();
     pollJob(job.id);
   } catch (err) {
+    state.jobBusy = false;
+    if (state.tab === "projects") render({ skipAnim: true });
     toast(err.message, "err");
   }
 }
@@ -1244,10 +1292,23 @@ async function openTeamModal() {
   const modal = document.getElementById("teamModal");
   const body = document.getElementById("teamModalBody");
   if (!modal || !body || !state.user) return;
-  modal.hidden = false;
-
   const u = state.user;
   const canInv = can("manage_invites");
+  body.innerHTML = `
+    <div class="invite-row" style="padding:12px;">
+      <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+        <span class="role-badge">${esc(u.role_short)}</span>
+        <div style="min-width:0;">
+          <div style="font-weight:600;">${esc(u.name)}</div>
+          <div class="card-sub">${esc(u.email)} • ${esc(u.role_label)} (${esc(u.mention)})</div>
+        </div>
+      </div>
+      ${state.authRequired ? `<button class="btn btn-secondary btn-sm" id="logoutBtn" type="button">Sign Out</button>` : `<span class="pill pill-muted">Local Mode</span>`}
+    </div>
+    ${canInv ? `<div class="card-sub" style="padding:8px 2px;">Loading team &amp; invite codes...</div>` : ""}
+  `;
+  modal.hidden = false;
+
   let membersHtml = "";
 
   if (canInv) {
@@ -1453,7 +1514,7 @@ function openTaskModal(taskId) {
           body: JSON.stringify({ assignee_role: roleSel.value }),
         });
         await refreshBoard();
-        render();
+        render({ skipAnim: true });
         toast("Owner role updated.", "ok");
       } catch (err) {
         toast(err.message, "err");
@@ -1475,9 +1536,11 @@ function openTaskModal(taskId) {
   if (cForm) {
     cForm.onsubmit = async (e) => {
       e.preventDefault();
+      if (cForm.dataset.busy === "1") return;
       const inp = document.getElementById("taskCommentInput");
       const text = inp.value.trim();
       if (!text) return;
+      cForm.dataset.busy = "1";
       try {
         await apiJson(`/api/projects/${state.activeProject.id}/board/tasks/${task.id}/comments`, {
           method: "POST",
@@ -1485,10 +1548,11 @@ function openTaskModal(taskId) {
           body: JSON.stringify({ body: text }),
         });
         await refreshBoard();
-        render();
+        render({ skipAnim: true });
         openTaskModal(task.id);
         toast("Comment posted.", "ok");
       } catch (err) {
+        cForm.dataset.busy = "0";
         toast(err.message, "err");
       }
     };
@@ -1497,13 +1561,16 @@ function openTaskModal(taskId) {
   const delBtn = document.getElementById("deleteTaskBtn");
   if (delBtn) {
     delBtn.onclick = async () => {
+      if (delBtn.disabled) return;
+      delBtn.disabled = true;
       try {
         await apiJson(`/api/projects/${state.activeProject.id}/board/tasks/${task.id}`, { method: "DELETE" });
         closeTaskModal();
         await refreshBoard();
-        render();
+        render({ skipAnim: true });
         toast("Task deleted.", "ok");
       } catch (err) {
+        delBtn.disabled = false;
         toast(err.message, "err");
       }
     };
@@ -1539,15 +1606,21 @@ function spawnRipple(e) {
 function bindEvents() {
   document.addEventListener("pointerdown", spawnRipple);
   document.querySelectorAll(".nav-btn, .tab-btn, .mobile-studio-btn").forEach((btn) => {
-    btn.addEventListener("click", async () => {
+    btn.addEventListener("click", () => {
       const next = btn.dataset.tab;
-      if (!allowedTab(next)) return;
+      if (!allowedTab(next) || next === state.tab) return;
       state.tab = next;
-      if (next === "board" && state.activeProject) {
-        await refreshBoard();
-      }
+      // Render immediately for snappy transitions; refresh Board in background
       render();
       window.scrollTo({ top: 0, behavior: "smooth" });
+      if (next === "board" && state.activeProject) {
+        const pid = state.activeProject.id;
+        refreshBoard().then(() => {
+          if (state.tab === "board" && state.activeProject && state.activeProject.id === pid) {
+            render({ skipAnim: true });
+          }
+        });
+      }
     });
   });
 
@@ -1617,6 +1690,10 @@ function bindEvents() {
 
   document.getElementById("uploadForm").addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (state.jobBusy) {
+      toast("A production is already building — please wait.", "err");
+      return;
+    }
     const fileInput = document.getElementById("scriptFileInput");
     if (!fileInput.files.length) {
       toast("Choose a .fountain, .fdx, or .pdf file (or click Use Sample).", "err");
@@ -1629,12 +1706,14 @@ function bindEvents() {
     fd.append("style", document.getElementById("styleInput").value);
     fd.append("unavailable", document.getElementById("unavailInput").value);
     fd.append("split_long_scenes", document.getElementById("splitCheck").checked ? "true" : "false");
+    state.jobBusy = true;
     try {
       const job = await apiJson("/api/projects", { method: "POST", body: fd });
       closeModal();
       fileInput.value = "";
       pollJob(job.id);
     } catch (err) {
+      state.jobBusy = false;
       toast(err.message, "err");
     }
   });
@@ -1729,6 +1808,29 @@ function bindEvents() {
       runDemo({ offline: true });
     } else if (action === "open-project") {
       await openProject(btn.dataset.id, "schedule");
+    } else if (action === "clean-dupes") {
+      const dupes = duplicateProjectIds();
+      if (!dupes.length) return;
+      const ok = window.confirm(
+        `Remove ${dupes.length} older duplicate project(s)? The newest copy of each title will be kept.`
+      );
+      if (!ok) return;
+      let removed = 0;
+      for (const dp of dupes) {
+        try {
+          await apiJson(`/api/projects/${dp.id}`, { method: "DELETE" });
+          if (state.activeProject && state.activeProject.id === dp.id) {
+            state.activeProject = null;
+            state.boardData = { tasks: [], activity: [] };
+          }
+          removed += 1;
+        } catch (err) {
+          toast(err.message, "err");
+        }
+      }
+      await refreshProjects();
+      render();
+      toast(`Cleaned ${removed} duplicate project(s).`, "ok");
     } else if (action === "delete-project") {
       const ok = window.confirm(`Delete "${btn.dataset.title}"? This cannot be undone.`);
       if (!ok) return;
