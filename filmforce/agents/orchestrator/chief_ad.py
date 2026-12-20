@@ -1,4 +1,4 @@
-"""All-in Chief AD orchestrator: script-aware assistant, creative brainstormer, and command runner."""
+"""All-in Chief AD orchestrator: regulated cinema Gemini assistant with multi-turn memory."""
 from __future__ import annotations
 
 import re
@@ -26,6 +26,13 @@ ActionType = Literal[
     "set_budget_param",
     "set_country",
 ]
+
+_OFF_TOPIC_RE = re.compile(
+    r"\b(bitcoin|crypto|ethereum|stock market|forex|tax return|diagnose|prescription|medication|"
+    r"recipe for|bake a cake|homework|calculus|hack into|exploit password|election poll|"
+    r"political party|weather forecast|football score|cricket score)\b",
+    re.I,
+)
 
 
 class ChiefADAction(BaseModel):
@@ -94,18 +101,24 @@ class ChiefADAgent(Agent):
     department = "orchestration"
     model_tier = "standard"
 
-    def __init__(self, llm: LLM | None = None, offline: bool = True, prompt_version: str = "chief_ad_v2") -> None:
+    def __init__(self, llm: LLM | None = None, offline: bool = True, prompt_version: str = "chief_ad_v3") -> None:
         self.llm = llm or LLM()
         self.offline = offline
         self.prompt_version = prompt_version
         self.system = load_prompt(prompt_version)
 
-    def run(self, task: str, context: dict[str, Any] | None = None) -> ChiefADPlan:
+    def run(
+        self,
+        task: str,
+        context: dict[str, Any] | None = None,
+        *,
+        history: list[dict[str, Any]] | None = None,
+    ) -> ChiefADPlan:
         if context is None:
             raise ValueError("ChiefADAgent requires project context.")
         if self.offline:
             return self._offline(task, context)
-        return self._llm(task, context)
+        return self._llm(task, context, history=history)
 
     def _script_digest(self, project: dict[str, Any]) -> str:
         """Compact per-scene digest giving Chief AD full awareness of the screenplay."""
@@ -113,11 +126,11 @@ class ChiefADAgent(Agent):
         bds = {b["scene_number"]: b for b in project.get("breakdowns", [])}
         sls = {s["scene_number"]: s for s in project.get("shotlists", [])}
         lines: list[str] = []
-        for s in scenes[:40]:  # cap to keep context bounded for long features
+        for s in scenes[:60]:
             num = s["number"]
             bd = bds.get(num, {})
             sl = sls.get(num, {})
-            snippet = " ".join(str(s.get("text", "")).split())[:220]
+            snippet = " ".join(str(s.get("text", "")).split())[:340]
             sfx = ", ".join(bd.get("sfx", [])) or "-"
             safety = ", ".join(bd.get("safety_notes", [])) or "-"
             lines.append(
@@ -125,9 +138,21 @@ class ChiefADAgent(Agent):
                 f"| Cx {bd.get('complexity', 1)} | Shots {len(sl.get('shots', []))} ({sl.get('approval_status', 'pending')}) "
                 f"| SFX: {sfx} | Safety: {safety}\n  Excerpt: {snippet}"
             )
-        if len(scenes) > 40:
-            lines.append(f"... ({len(scenes) - 40} additional scenes omitted for token safety)")
+        if len(scenes) > 60:
+            lines.append(f"... ({len(scenes) - 60} additional scenes omitted for token safety)")
         return "\n".join(lines)
+
+    def _history_block(self, history: list[dict[str, Any]] | None) -> str:
+        if not history:
+            return "(no previous turns)"
+        recent = history[-10:]
+        lines = []
+        for m in recent:
+            role = "DIRECTOR" if m.get("role") == "user" else "CHIEF AD"
+            text = str(m.get("text", "")).strip()[:1200]
+            if text:
+                lines.append(f"{role}: {text}")
+        return "\n".join(lines) if lines else "(no previous turns)"
 
     def _summary_context(self, project: dict[str, Any], conflicts: list[str]) -> str:
         sched = Schedule.model_validate(project["schedule"])
@@ -137,7 +162,7 @@ class ChiefADAgent(Agent):
         country_name = COUNTRY_PRESETS.get(rc.country, {}).get("name", rc.country)
         cast = sorted({c for d in sched.days for c in d.cast})
         return (
-            f"Title: {project['title']} | Style: {project.get('style') or 'unspecified'}\n"
+            f"Title: {project['title']} | Author: {project.get('author') or '-'} | Style: {project.get('style') or 'unspecified'}\n"
             f"Scenes: {len(project['script']['scenes'])}, Shoot days: {sched.total_days} ({sched.status})\n"
             f"Split long scenes: {project.get('split_long_scenes', True)}\n"
             f"Cast: {', '.join(cast) or 'none'} | Unavailable: {project.get('unavailable', {})}\n"
@@ -147,11 +172,19 @@ class ChiefADAgent(Agent):
             + f"\n\nSCRIPT DIGEST:\n{self._script_digest(project)}"
         )
 
-    def _llm(self, message: str, project: dict[str, Any]) -> ChiefADPlan:
+    def _llm(
+        self,
+        message: str,
+        project: dict[str, Any],
+        *,
+        history: list[dict[str, Any]] | None = None,
+    ) -> ChiefADPlan:
         conflicts = detect_conflicts(project)
+        hist_text = self._history_block(history)
         user = (
             f"{wrap_untrusted(self._summary_context(project, conflicts), 'untrusted_project_data')}\n\n"
-            f"DIRECTOR MESSAGE:\n{wrap_untrusted(message)}"
+            f"{wrap_untrusted(hist_text, 'untrusted_conversation_history')}\n\n"
+            f"LATEST DIRECTOR MESSAGE:\n{wrap_untrusted(message)}"
         )
         plan = self.llm.structured(
             tier=self.model_tier,
@@ -159,22 +192,36 @@ class ChiefADAgent(Agent):
             user=user,
             schema=ChiefADPlan,
             tool_name="submit_chief_ad_plan",
-            max_tokens=2500,
+            max_tokens=4000,
         )
         if not plan.conflicts:
             plan.conflicts = conflicts
         return plan
 
+    def _safe_label(self, raw: str, fallback: str) -> str:
+        """Keep offline templates clean: avoid splicing non-ASCII script snippets mid-sentence."""
+        cleaned = " ".join(str(raw or "").split())
+        if not cleaned or any(ord(ch) > 127 for ch in cleaned):
+            return fallback
+        return cleaned[:48]
+
     def _offline_brainstorm(self, low: str, project: dict[str, Any], budget: Any, rc: RateCard) -> str | None:
         scenes = project.get("script", {}).get("scenes", [])
         bds = project.get("breakdowns", [])
-        title = project.get("title", "Your film")
-        locs = list(dict.fromkeys(s.get("location", "") for s in scenes if s.get("location")))
-        chars = sorted({c for s in scenes for c in s.get("characters", [])})
+        title = self._safe_label(project.get("title"), "your film")
+        locs = [self._safe_label(s.get("location"), "") for s in scenes if s.get("location")]
+        locs = [x for x in dict.fromkeys(locs) if x]
+        chars = sorted({
+            self._safe_label(c, "") for s in scenes for c in s.get("characters", []) if c
+        })
+        chars = [c for c in chars if c]
         sfx_scenes = [b["scene_number"] for b in bds if b.get("sfx")]
-        magic_scenes = [s["number"] for s in scenes if "DAWN" in s.get("time_of_day", "") or "DUSK" in s.get("time_of_day", "")]
+        magic_scenes = [
+            s["number"] for s in scenes
+            if "DAWN" in s.get("time_of_day", "") or "DUSK" in s.get("time_of_day", "")
+        ]
+        live_note = "\n\nNote: You are in **Offline AD** mode (rule-based). Select **Gemini Live** (requires GEMINI_API_KEY on the server) for full conversational cinema AI with multi-turn memory in any language."
 
-        # Scene-specific deep dive (e.g., "tell me about scene 6" / "ideas for scene 3")
         m_sc = re.search(r"\bscene\s+(\d+)\b", low)
         if m_sc and not any(k in low for k in ("approve", "revise", "revision")):
             num = int(m_sc.group(1))
@@ -182,64 +229,64 @@ class ChiefADAgent(Agent):
             if sc:
                 bd = next((b for b in bds if b["scene_number"] == num), {})
                 sl = next((x for x in project.get("shotlists", []) if x["scene_number"] == num), {})
-                excerpt = " ".join(str(sc.get("text", "")).split())[:260]
+                head = self._safe_label(sc.get("heading"), f"Scene {num}")
                 return (
-                    f"Scene {num} — {sc['heading']}\n"
-                    f"• Beat / Excerpt: {excerpt}...\n"
-                    f"• Cast: {', '.join(sc.get('characters', [])) or 'silent / visual'} | Complexity {bd.get('complexity', 1)}/5 | {len(sl.get('shots', []))} shots\n"
+                    f"**Scene {num} — {head}**\n"
+                    f"• Complexity: {bd.get('complexity', 1)}/5 | Shots: {len(sl.get('shots', []))} ({sl.get('approval_status', 'pending')})\n"
                     f"• SFX: {', '.join(bd.get('sfx', [])) or 'none'} | Safety: {', '.join(bd.get('safety_notes', [])) or 'standard'}\n"
-                    f"• Creative idea: Open on a tactile sound/detail before cutting wide to orient the audience, "
-                    f"and lock your emotional close-up early while the energy/light is fresh."
+                    "• Creative approach: Open on a tactile sound or prop detail before cutting wide, "
+                    "and capture your emotional close-up early while the lighting and energy are freshest."
+                    + live_note
                 )
 
         if any(k in low for k in ("save money", "cut cost", "cheaper", "lower budget", "reduce budget", "low budget")):
             tips = [
-                f"1. Consolidate locations: you currently have {len(locs)} location(s) ({', '.join(locs[:4])}); combining two interiors cuts company moves and permits.",
+                f"1. **Consolidate locations:** {len(locs)} location(s) detected; merging two interiors saves permits and company moves.",
             ]
             if magic_scenes:
                 tips.append(
-                    f"2. Re-time magic-hour scene(s) {', '.join(map(str, magic_scenes))} to pre-dawn tungsten/day-for-dusk or split fewer wide shots — saves the {rc.magic_hour_premium_pct:.0f}% magic-hour turnaround premium."
+                    f"2. **Re-time magic hour (Sc {', '.join(map(str, magic_scenes))}):** shoot tighter setups or pre-dawn tungsten to cut the {rc.magic_hour_premium_pct:.0f}% magic-hour premium."
                 )
             if sfx_scenes:
                 tips.append(
-                    f"3. Practical-to-minimal SFX on scene(s) {', '.join(map(str, sfx_scenes))}: shoot tight inserts for rain/smoke/fire instead of wide full-street rigs."
+                    f"3. **Scale down SFX (Sc {', '.join(map(str, sfx_scenes))}):** sell rain, smoke, or fire with tight practical inserts instead of wide full-set rigs."
                 )
             tips.append(
-                f"4. Trim setups before trimming story: every day shaved saves roughly {budget.currency} {(rc.crew_day_rate + rc.equipment_day_rate):,.0f} in crew + kit."
+                f"4. **Trim setups before trimming story:** every shoot day saved cuts roughly {budget.currency} {(rc.crew_day_rate + rc.equipment_day_rate):,.0f} in crew + equipment."
             )
-            return f"Cost-saving ideas for {title} ({budget.currency}):\n" + "\n".join(tips)
+            return f"**Cost-saving plan for {title} ({budget.currency}):**\n" + "\n".join(tips) + live_note
 
         if any(k in low for k in ("logline", "pitch", "festival", "poster", "trailer", "market")):
-            lead = chars[0].title() if chars else "the protagonist"
-            other = chars[1].title() if len(chars) > 1 else "an unexpected ally"
+            lead = chars[0].title() if chars else "a guarded protagonist"
+            other = chars[1].title() if len(chars) > 1 else "a catalyst figure"
             return (
-                f"Pitch & Release Brainstorm for {title}:\n"
-                f"1. Logline angle: When {lead} uncovers something fragile inside {locs[0] if locs else 'a fading world'}, "
-                f"{other} forces a choice before dawn changes everything.\n"
-                f"2. Trailer hook: Open on a single ambient sound + one mysterious object insert, escalate through your highest-tension scene"
-                f"{f' (Sc {sfx_scenes[-1]})' if sfx_scenes else ''}, cut to black before the final reveal.\n"
-                f"3. Festival note: Pair a strong director's statement with 3 high-contrast stills (one wide atmosphere, one tactile prop insert, one emotional close-up)."
+                f"**Pitch & Release Brainstorm ({title}):**\n"
+                f"1. **Logline angle:** When {lead} faces a quiet emotional reckoning, {other} pushes them toward an irreversible choice before the story runs out of time.\n"
+                "2. **Trailer hook:** Start with a single evocative sound cue and an isolated prop insert, escalate through the highest-tension beat, and cut to black before the final turn.\n"
+                "3. **Festival kit:** Prepare a 1-paragraph director's statement plus 3 contrasting stills (atmosphere wide, tactile prop insert, emotional close-up)."
+                + live_note
             )
 
         if any(k in low for k in ("visual", "style", "camera", "lens", "lighting", "look", "color", "colour")):
-            style = project.get("style") or "naturalistic handheld"
+            style = self._safe_label(project.get("style"), "naturalistic cinema")
             return (
-                f"Visual Direction Brainstorm ({style}):\n"
-                f"1. Contrast rule: Keep early scenes cooler/tighter and let warmth bloom as {', '.join(c.title() for c in chars[:2]) or 'the characters'} connect.\n"
-                f"2. Lens progression: 24–28mm for space & isolation, 35–50mm for human dialogue, 85mm+ only for turning-point inserts and emotional peaks.\n"
-                f"3. Movement rule: Stay locked-off during moments of stillness; reserve handheld drift for panic, fire/rain, or unresolved tension.\n"
-                f"4. Switch to **Gemini Live** mode in the dropdown for deeper shot-by-shot visual references tailored to every line of your script."
+                f"**Visual Direction ({style}):**\n"
+                "1. **Color arc:** Hold cooler, restrained shadows early and warm the key light gradually as characters open up.\n"
+                "2. **Lens grammar:** 24–28mm for environment and isolation, 35–50mm for honest dialogue, 85mm+ reserved strictly for emotional peaks.\n"
+                "3. **Camera movement:** Lock off the tripod during silence and grief; let gentle handheld drift enter only when tension fractures.\n"
+                "4. **Sound-first transitions:** Use J-cuts and L-cuts so room tone bridges scenes smoothly without heavy exposition."
+                + live_note
             )
 
         if any(k in low for k in ("brainstorm", "idea", "ending", "twist", "rewrite", "story", "pacing", "character", "arc", "creative")):
             last_num = scenes[-1]["number"] if scenes else 1
             return (
-                f"Creative Brainstorm for {title}:\n"
-                f"1. Alternate ending twist (Sc {last_num}): Instead of resolving everything cleanly, end on a quiet unanswered frame that echoes Scene 1's opening image.\n"
-                f"2. Raise mid-point stakes: Add a ticking clock or subtle physical clue in the middle act so the transition into the climax feels urgent.\n"
-                f"3. Subtext pass: Look at your highest-dialogue scene and replace 1–2 spoken explanations with a single prop action or silence.\n"
-                f"4. Contrast the locations: Use sound bridges (L-cuts / J-cuts) to glue {locs[0] if locs else 'Scene 1'} into the next scene effortlessly.\n"
-                f"5. Tip: Switch the mode selector to **Gemini Live** for full co-writer brainstorming across your exact dialogue and beats."
+                f"**Creative Brainstorm for {title}:**\n"
+                f"1. **Echo ending (Sc {last_num}):** Mirror the opening frame visually so the audience feels the emotional shift without extra dialogue.\n"
+                "2. **Subtext over explanation:** Replace one explicit spoken line in your peak scene with a pause, glance, or physical prop action.\n"
+                "3. **Sensory motif:** Pick one recurring sound or object (rain, clock, photograph, footsteps) and evolve its meaning across the acts.\n"
+                "4. **Rhythm contrast:** Place a breathless tight sequence directly after a quiet wide hold to double the emotional impact."
+                + live_note
             )
 
         return None
@@ -255,6 +302,17 @@ class ChiefADAgent(Agent):
         actions: list[ChiefADAction] = []
         reply_parts: list[str] = []
 
+        # Regulated cinema-only guardrail
+        if _OFF_TOPIC_RE.search(low):
+            return ChiefADPlan(
+                reply=(
+                    "I'm your cinema-regulated **Chief AD** — I focus strictly on filmmaking, scripts, directing, "
+                    "budgeting, scheduling, safety, and release strategy. Ask me anything about your film!"
+                ),
+                actions=[],
+                conflicts=conflicts,
+            )
+
         # 1. Country / currency switch command
         m_country = re.search(
             r"\b(?:switch|change|set|use)\b.*\b(?:country|budget|rates|currency|market)\s+(?:to|for|in)?\s*([a-z .]+)",
@@ -266,7 +324,7 @@ class ChiefADAgent(Agent):
                 cname = COUNTRY_PRESETS[code]["name"]
                 curr = COUNTRY_PRESETS[code]["currency"]
                 actions.append(ChiefADAction(type="set_country", country=code))
-                reply_parts.append(f"Switched budget rate card to {cname} ({curr}) and recalculated totals.")
+                reply_parts.append(f"Switched budget rate card to **{cname} ({curr})** and recalculated totals.")
 
         # 2. Cast unavailability commands
         if re.search(r"\b(clear|reset)\b.*\b(unavail|avail)", low):
@@ -284,7 +342,7 @@ class ChiefADAgent(Agent):
                 if who and days:
                     actions.append(ChiefADAction(type="set_unavailable", character=who, days=days))
                     reply_parts.append(
-                        f"Marked {who} unavailable on day(s) {', '.join(map(str, days))} and re-solving schedule."
+                        f"Marked **{who}** unavailable on day(s) {', '.join(map(str, days))} and re-solving schedule."
                     )
 
         # 3. Scene splitting toggle
@@ -304,7 +362,7 @@ class ChiefADAgent(Agent):
             if m_app:
                 sc = int(m_app.group(1))
                 actions.append(ChiefADAction(type="set_approval", scene_number=sc, status="approved"))
-                reply_parts.append(f"Marked Scene {sc} shot list as approved.")
+                reply_parts.append(f"Marked **Scene {sc}** shot list as approved.")
             m_rev = re.search(r"\b(?:revise|revision|request revision)\s+(?:for\s+)?scene\s+(\d+)(?:[:\-]\s*(.+))?", low)
             if m_rev:
                 sc = int(m_rev.group(1))
@@ -312,21 +370,21 @@ class ChiefADAgent(Agent):
                 actions.append(
                     ChiefADAction(type="set_approval", scene_number=sc, status="revision_requested", note=note)
                 )
-                reply_parts.append(f"Flagged Scene {sc} for revision" + (f" ({note})." if note else "."))
+                reply_parts.append(f"Flagged **Scene {sc}** for revision" + (f" ({note})." if note else "."))
 
         # 5. Budget rate card tweaks
         m_cont = re.search(r"\bcontingency\b[^0-9]{0,18}(\d+(?:\.\d+)?)\s*%?", low)
         if m_cont:
             val = min(50.0, max(0.0, float(m_cont.group(1))))
             actions.append(ChiefADAction(type="set_budget_param", param="contingency_pct", value=val))
-            reply_parts.append(f"Updated contingency to {val:.1f}% and recalculated budget.")
+            reply_parts.append(f"Updated contingency to **{val:.1f}%** and recalculated budget.")
         m_cap = re.search(r"\b(?:budget\s+cap|cap)\b[^0-9]{0,18}(\d+(?:,\d{3})*(?:\.\d+)?)", low)
         if m_cap:
             val = float(m_cap.group(1).replace(",", ""))
             actions.append(ChiefADAction(type="set_budget_param", param="budget_cap", value=val))
-            reply_parts.append(f"Set budget cap to {budget.currency} {val:,.2f}.")
+            reply_parts.append(f"Set budget cap to **{budget.currency} {val:,.2f}**.")
 
-        # 6. Script-aware brainstorming & Q&A when no command matched
+        # 6. Script-aware brainstorming & Q&A
         if not actions:
             brain = self._offline_brainstorm(low, project, budget, rc)
             if brain:
@@ -335,36 +393,38 @@ class ChiefADAgent(Agent):
                 cname = COUNTRY_PRESETS.get(rc.country, {}).get("name", rc.country)
                 cap_str = f" (cap: {budget.currency} {rc.budget_cap:,.2f})" if rc.budget_cap is not None else ""
                 reply_parts.append(
-                    f"Estimated total ({cname}) is {budget.currency} {budget.grand_total:,.2f}{cap_str} "
+                    f"Estimated total (**{cname}**) is **{budget.currency} {budget.grand_total:,.2f}**{cap_str} "
                     f"across {budget.days} shoot day(s) and {budget.actor_days} actor-day(s) "
                     f"(subtotal {budget.subtotal:,.2f} + contingency {budget.contingency:,.2f})."
                 )
             elif any(k in low for k in ("conflict", "risk", "problem", "issue", "warn")):
                 if conflicts:
-                    reply_parts.append("I found these active items to review:\n" + "\n".join(f"• {c}" for c in conflicts))
+                    reply_parts.append("**Active items to review:**\n" + "\n".join(f"• {c}" for c in conflicts))
                 else:
                     reply_parts.append("All clear — no scheduling, approval, or budget conflicts right now.")
             elif any(k in low for k in ("safe", "fire", "rain", "hazard", "stunt")):
                 safes = [f"Sc {b.scene_number}: {', '.join(b.safety_notes)}" for b in bds if b.safety_notes]
                 reply_parts.append(
-                    "Safety checklist:\n" + "\n".join(f"• {s}" for s in safes)
+                    "**Safety checklist:**\n" + "\n".join(f"• {s}" for s in safes)
                     if safes
                     else "No special hazards flagged in the current breakdowns."
                 )
             elif any(k in low for k in ("approv", "pending", "sign")):
                 pend = [sl["scene_number"] for sl in project["shotlists"] if sl.get("approval_status") == "pending"]
                 reply_parts.append(
-                    f"{len(pend)} scene(s) still pending approval: {', '.join(map(str, pend))}."
+                    f"**{len(pend)} scene(s)** still pending approval: {', '.join(map(str, pend))}."
                     if pend
                     else "Every scene shot list has been reviewed."
                 )
             else:
                 cname = COUNTRY_PRESETS.get(rc.country, {}).get("name", rc.country)
                 reply_parts.append(
-                    f"{project['title']} is scheduled for {sched.total_days} shoot day(s) ({sched.status}) "
-                    f"with a {cname} baseline estimate of {budget.currency} {budget.grand_total:,.2f}. "
-                    "Try: 'brainstorm ideas', 'save money', 'visual style', 'scene 6', 'logline', "
-                    "'switch country to India', 'conflicts', or 'Mark Maya unavailable on day 1'."
+                    f"Scheduled for **{sched.total_days} shoot day(s)** ({sched.status}) "
+                    f"with a {cname} baseline estimate of **{budget.currency} {budget.grand_total:,.2f}**.\n\n"
+                    "Try: `brainstorm ideas`, `save money`, `visual style`, `scene 1`, `logline`, "
+                    "`switch country to India`, `conflicts`, or `Mark Maya unavailable on day 1`.\n\n"
+                    "For open-ended conversations like a full cinema Gemini (including Tamil/multilingual follow-ups), "
+                    "switch the selector to **Gemini Live**."
                 )
 
         return ChiefADPlan(reply="\n".join(reply_parts), actions=actions, conflicts=conflicts)

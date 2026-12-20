@@ -35,6 +35,13 @@ function esc(val) {
     .replaceAll("'", "&#39;");
 }
 
+/** XSS-safe minimal Markdown formatter for Chief AD replies (escapes HTML first). */
+function fmtReply(raw) {
+  return esc(raw)
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>");
+}
+
 function toast(message, kind = "ok") {
   const stack = document.getElementById("toastStack");
   const el = document.createElement("div");
@@ -522,9 +529,12 @@ function renderChiefAD() {
         const acts = (m.actions && m.actions.length)
           ? `<div class="bubble-actions">Actions applied:<br/>${m.actions.map((a) => `✓ ${esc(a)}`).join("<br/>")}</div>`
           : "";
-        return `<div class="bubble ${m.role === "user" ? "user" : "assistant"}">${esc(m.text)}${acts}</div>`;
+        const bodyHtml = m.role === "user" ? esc(m.text) : fmtReply(m.text);
+        return `<div class="bubble ${m.role === "user" ? "user" : "assistant"}">${bodyHtml}${acts}</div>`;
       }).join("")
-    : `<div class="bubble assistant">Ready, Director. I have the full script, breakdown, schedule, and country budget in front of me. Brainstorm ideas, rethink a scene, write a logline, or give an order like <em>"Switch country to India"</em>, <em>"Mark Maya unavailable on day 1"</em>, or <em>"Approve scene 2"</em>.</div>`;
+    : `<div class="bubble assistant">${geminiReady
+        ? "<strong>Chief AD (Gemini Live)</strong> is ready — a cinema-regulated AI with full context on your script, schedule, budget, and conversation history. Ask anything about filmmaking in any language, brainstorm scenes, rewrite beats, or give production orders."
+        : "<strong>Chief AD (Offline mode)</strong> is active because <code>GEMINI_API_KEY</code> is not set on this server. Quick rules &amp; production orders work here — use <strong>https://filmforce-app.onrender.com</strong> (where Gemini is configured) or set <code>GEMINI_API_KEY</code> locally for full cinema Gemini chat."}</div>`;
 
   const conflictBox = conflicts.length
     ? `<div class="alert-box"><strong>Active Conflicts &amp; Watchlist (${conflicts.length})</strong><ul style="margin:6px 0 0;padding-left:18px;">${conflicts.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></div>`
@@ -535,6 +545,12 @@ function renderChiefAD() {
     : `<div class="card-sub">No Chief AD decisions logged yet.</div>`;
 
   return `
+    <div class="toolbar">
+      <div class="kv-line">
+        <span class="pill ${geminiReady ? "pill-ok" : "pill-warn"}">${geminiReady ? "✦ Gemini Live • Multi-turn Cinema AI" : "Offline AD • Set GEMINI_API_KEY for Live AI"}</span>
+      </div>
+      ${chat.length ? `<button class="btn btn-secondary btn-sm" data-action="clear-chat" type="button">Clear Chat</button>` : ""}
+    </div>
     ${conflictBox}
     <div class="chat-shell">
       <div class="chat-feed" id="chatFeed">${bubbles}</div>
@@ -1017,6 +1033,14 @@ function bindEvents() {
       openModal();
     } else if (action === "replay-intro") {
       playIntro(true);
+    } else if (action === "clear-chat" && state.activeProject) {
+      try {
+        state.activeProject = await apiJson(`/api/projects/${state.activeProject.id}/chat`, { method: "DELETE" });
+        render();
+        toast("Chat cleared (Decision Log kept).", "ok");
+      } catch (err) {
+        toast(err.message, "err");
+      }
     } else if (action === "graph-to-shots") {
       state.tab = "shots";
       render();

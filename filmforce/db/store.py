@@ -319,6 +319,17 @@ class ProjectStore:
             )
         return self.get_project(project_id)
 
+    def clear_chat(self, project_id: str) -> dict[str, Any] | None:
+        now = time.time()
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE projects SET chat_json = '[]', updated_at = ? WHERE id = ?",
+                (now, project_id),
+            )
+            if cur.rowcount == 0:
+                return None
+        return self.get_project(project_id)
+
     # ---- Hydration helpers -----------------------------------------------
     def _summarize_row(self, row: sqlite3.Row) -> dict[str, Any]:
         script = json.loads(row["script_json"])

@@ -244,7 +244,7 @@ def execute_chief_ad_turn(
     enriched = enrich_project(proj)
     llm = LLM(provider=provider)
     agent = ChiefADAgent(llm=llm, offline=offline)
-    plan = agent.run(message, enriched)
+    plan = agent.run(message, enriched, history=proj.get("chat", []))
 
     executed: list[str] = []
     decision_entries: list[dict[str, Any]] = []

@@ -253,6 +253,13 @@ def create_app(
             raise HTTPException(status_code=404, detail="Project not found.")
         return proj.get("decisions", [])
 
+    @app.delete("/api/projects/{project_id}/chat", response_model=ProjectDetail)
+    def clear_project_chat(project_id: str) -> dict:
+        updated = store.clear_chat(project_id)
+        if not updated:
+            raise HTTPException(status_code=404, detail="Project not found.")
+        return enrich_project(updated)
+
     # ---- Exports ---------------------------------------------------------
     @app.get("/api/projects/{project_id}/export/{fmt}")
     def export_project(project_id: str, fmt: str) -> Response:
