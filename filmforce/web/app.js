@@ -518,6 +518,33 @@ function renderBudget() {
   `;
 }
 
+function chiefWelcomeText(isLive, geminiReady) {
+  if (isLive) {
+    return "<strong>Chief AD (Gemini Live)</strong> is ready — a cinema-regulated AI with full context on your script, schedule, budget, and conversation history. Ask anything about filmmaking in any language, brainstorm scenes, rewrite beats, or give production orders.";
+  }
+  if (geminiReady) {
+    return "<strong>Chief AD (Offline AD)</strong> is active (instant rule-based commands &amp; budgeting). Slide back to <strong>✦ Gemini Live</strong> anytime for full conversational cinema AI.";
+  }
+  return "<strong>Chief AD (Offline mode)</strong> is active because <code>GEMINI_API_KEY</code> is not set on this server. Quick rules &amp; production orders work here — use <strong>https://filmforce-app.onrender.com</strong> (where Gemini is configured) or set <code>GEMINI_API_KEY</code> locally for full cinema Gemini chat.";
+}
+
+function moveModeGlider() {
+  const wrap = document.querySelector(".mode-switch");
+  const glider = document.getElementById("modeGlider");
+  if (!wrap || !glider) return;
+  const active = wrap.querySelector(".mode-opt.active");
+  if (!active) {
+    glider.style.opacity = "0";
+    return;
+  }
+  const wr = wrap.getBoundingClientRect();
+  const br = active.getBoundingClientRect();
+  const x = br.left - wr.left - 3; // matches left: 3px base offset
+  glider.style.width = `${br.width}px`;
+  glider.style.transform = `translateX(${x}px)`;
+  glider.style.opacity = "1";
+}
+
 function renderChiefAD() {
   const p = state.activeProject;
   if (!p) return renderNoProject();
@@ -525,6 +552,14 @@ function renderChiefAD() {
   const chat = p.chat || [];
   const decisions = (p.decisions || []).slice().reverse().slice(0, 8);
   const geminiReady = Boolean(state.health && state.health.gemini_configured);
+
+  if (!state.chiefMode) {
+    state.chiefMode = geminiReady ? "live" : "offline";
+  }
+  if (state.chiefMode === "live" && !geminiReady) {
+    state.chiefMode = "offline";
+  }
+  const isLive = state.chiefMode === "live";
 
   const bubbles = chat.length
     ? chat.map((m) => {
@@ -534,9 +569,7 @@ function renderChiefAD() {
         const bodyHtml = m.role === "user" ? esc(m.text) : fmtReply(m.text);
         return `<div class="bubble ${m.role === "user" ? "user" : "assistant"}">${bodyHtml}${acts}</div>`;
       }).join("")
-    : `<div class="bubble assistant">${geminiReady
-        ? "<strong>Chief AD (Gemini Live)</strong> is ready — a cinema-regulated AI with full context on your script, schedule, budget, and conversation history. Ask anything about filmmaking in any language, brainstorm scenes, rewrite beats, or give production orders."
-        : "<strong>Chief AD (Offline mode)</strong> is active because <code>GEMINI_API_KEY</code> is not set on this server. Quick rules &amp; production orders work here — use <strong>https://filmforce-app.onrender.com</strong> (where Gemini is configured) or set <code>GEMINI_API_KEY</code> locally for full cinema Gemini chat."}</div>`;
+    : `<div class="bubble assistant" id="chiefWelcomeBubble">${chiefWelcomeText(isLive, geminiReady)}</div>`;
 
   const conflictBox = conflicts.length
     ? `<div class="alert-box"><strong>Active Conflicts &amp; Watchlist (${conflicts.length})</strong><ul style="margin:6px 0 0;padding-left:18px;">${conflicts.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></div>`
@@ -546,13 +579,6 @@ function renderChiefAD() {
     ? decisions.map((d) => `<div class="decision-item"><span>${esc(d.summary)}</span><span class="mono">${esc(fmtDate(d.ts))}</span></div>`).join("")
     : `<div class="card-sub">No Chief AD decisions logged yet.</div>`;
 
-  if (!state.chiefMode) {
-    state.chiefMode = geminiReady ? "live" : "offline";
-  }
-  if (state.chiefMode === "live" && !geminiReady) {
-    state.chiefMode = "offline";
-  }
-  const isLive = state.chiefMode === "live";
   const thinkingBubble = state.chiefBusy
     ? `<div class="bubble assistant thinking"><span>${isLive ? "Gemini Chief AD is thinking" : "Chief AD is working"}</span><span class="thinking-dots"><i></i><i></i><i></i></span></div>`
     : "";
@@ -560,7 +586,7 @@ function renderChiefAD() {
   return `
     <div class="toolbar">
       <div class="kv-line">
-        <span class="pill ${isLive ? "pill-ok" : "pill-warn"}">${isLive ? "✦ Gemini Live • Multi-turn Cinema AI" : geminiReady ? "Offline AD • Rule-based" : "Offline AD • Set GEMINI_API_KEY for Live AI"}</span>
+        <span class="pill ${isLive ? "pill-ok" : "pill-warn"}" id="chiefModePill">${isLive ? "✦ Gemini Live • Multi-turn Cinema AI" : geminiReady ? "Offline AD • Rule-based" : "Offline AD • Set GEMINI_API_KEY for Live AI"}</span>
       </div>
       ${chat.length ? `<button class="btn btn-secondary btn-sm" data-action="clear-chat" type="button">Clear Chat</button>` : ""}
     </div>
@@ -580,6 +606,7 @@ function renderChiefAD() {
       <form id="chiefChatForm" class="chat-composer">
         <input class="chat-input" id="chiefInput" type="text" autocomplete="off" placeholder="Brainstorm ideas, ask about any scene, or give an order..." maxlength="1000" required />
         <div class="mode-switch" role="group" aria-label="Chief AD mode">
+          <span class="mode-glider" id="modeGlider" aria-hidden="true"></span>
           <button class="mode-opt ${isLive ? "active" : ""}" data-chief-mode="live" type="button" ${geminiReady ? "" : "disabled title=\"Set GEMINI_API_KEY on server to enable Gemini Live\""}>✦ Gemini Live</button>
           <button class="mode-opt ${!isLive ? "active" : ""}" data-chief-mode="offline" type="button">Offline AD</button>
         </div>
@@ -859,16 +886,38 @@ function bindDynamicForms() {
   if (chatForm && state.activeProject) {
     const feed = document.getElementById("chatFeed");
     if (feed) feed.scrollTop = feed.scrollHeight;
+    requestAnimationFrame(moveModeGlider);
     chatForm.querySelectorAll("[data-chief-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
         if (btn.disabled) return;
-        const draft = document.getElementById("chiefInput")?.value || "";
-        state.chiefMode = btn.dataset.chiefMode;
-        render();
-        const nextInp = document.getElementById("chiefInput");
-        if (nextInp) {
-          nextInp.value = draft;
-          nextInp.focus();
+        const nextMode = btn.dataset.chiefMode;
+        if (nextMode === state.chiefMode) return;
+        state.chiefMode = nextMode;
+        const isLive = nextMode === "live";
+        const geminiReady = Boolean(state.health && state.health.gemini_configured);
+
+        // Smooth in-place glide: zero full DOM wipe, zero scroll jump, draft kept intact
+        chatForm.querySelectorAll("[data-chief-mode]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.chiefMode === nextMode);
+        });
+        moveModeGlider();
+
+        const pill = document.getElementById("chiefModePill");
+        if (pill) {
+          pill.className = `pill ${isLive ? "pill-ok" : "pill-warn"}`;
+          pill.textContent = isLive
+            ? "✦ Gemini Live • Multi-turn Cinema AI"
+            : geminiReady
+            ? "Offline AD • Rule-based"
+            : "Offline AD • Set GEMINI_API_KEY for Live AI";
+        }
+        const welcome = document.getElementById("chiefWelcomeBubble");
+        if (welcome) {
+          welcome.classList.add("fading");
+          setTimeout(() => {
+            welcome.innerHTML = chiefWelcomeText(isLive, geminiReady);
+            welcome.classList.remove("fading");
+          }, 180);
         }
       });
     });
@@ -1156,8 +1205,11 @@ function bindEvents() {
     }
   });
 
-  // Keep gliding bottom nav pill aligned on resize/orientation change
-  window.addEventListener("resize", () => requestAnimationFrame(moveNavGlider));
+  // Keep gliding bottom nav pill and Chief AD mode glider aligned on resize/orientation change
+  window.addEventListener("resize", () => requestAnimationFrame(() => {
+    moveNavGlider();
+    moveModeGlider();
+  }));
 
   // PWA Install Prompt
   window.addEventListener("beforeinstallprompt", (e) => {

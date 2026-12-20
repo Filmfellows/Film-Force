@@ -454,6 +454,7 @@ code, .mono {
 
 /* Liquid-Glass Segmented Mode Switch (Gemini Live | Offline AD) */
 .mode-switch {
+  position: relative;
   display: inline-flex;
   align-items: center;
   padding: 3px;
@@ -467,8 +468,25 @@ code, .mono {
   gap: 2px;
 }
 
+.mode-glider {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #E8CC6D 0%, #D4B24B 100%);
+  border: 1px solid rgba(255, 244, 198, 0.45);
+  box-shadow: 0 3px 12px rgba(223, 192, 91, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  pointer-events: none;
+  z-index: 0;
+  transition: transform 0.36s var(--ease-spring), width 0.36s var(--ease-spring), opacity 0.2s ease;
+  opacity: 0;
+}
+
 .mode-opt {
   position: relative;
+  overflow: hidden;
+  z-index: 1;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
@@ -478,27 +496,37 @@ code, .mono {
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-              color 0.22s ease,
-              border-color 0.22s ease,
-              box-shadow 0.24s ease;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.26s ease, transform 0.22s var(--ease-spring);
 }
 
 .mode-opt:hover:not(.active):not(:disabled) {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.05);
+}
+
+.mode-opt:active:not(:disabled) {
+  transform: scale(0.95);
 }
 
 .mode-opt.active {
   color: var(--gold-ink);
-  background: linear-gradient(180deg, #E8CC6D 0%, #D4B24B 100%);
-  border-color: rgba(255, 244, 198, 0.45);
-  box-shadow: 0 3px 12px rgba(223, 192, 91, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.55);
 }
 
 .mode-opt:disabled {
   opacity: 0.42;
   cursor: not-allowed;
+}
+
+#chiefModePill {
+  transition: background 0.28s ease, color 0.28s ease, border-color 0.28s ease, opacity 0.22s ease;
+}
+
+#chiefWelcomeBubble {
+  transition: opacity 0.2s ease;
+}
+
+#chiefWelcomeBubble.fading {
+  opacity: 0;
 }
 
 /* Custom dark theme styling for all select menus */

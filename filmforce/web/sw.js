@@ -1,4 +1,4 @@
-const CACHE_NAME = "filmforce-shell-v14";
+const CACHE_NAME = "filmforce-shell-v15";
 const SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
@@ -28,9 +28,9 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET" || url.origin !== self.location.origin) {
     return;
   }
-  // Always network-first with cache fallback so deployed updates appear immediately
+  // Always network-first with cache revalidation so deployed updates appear on the first reload
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: "no-cache" })
       .then((resp) => {
         if (resp.ok && !url.pathname.startsWith("/api/")) {
           const clone = resp.clone();
