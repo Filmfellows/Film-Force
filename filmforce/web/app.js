@@ -97,7 +97,9 @@ function updateChrome() {
   const label = document.getElementById("activeProjectLabel");
   if (state.activeProject) {
     const p = state.activeProject;
-    label.textContent = `${p.title} • ${p.schedule.days.length} days • ${p.offline ? "Offline" : p.provider}`;
+    const dayCount = p.schedule.days.length;
+    const dayWord = dayCount === 1 ? "day" : "days";
+    label.textContent = `${p.title} • ${dayCount} ${dayWord} • ${p.offline ? "Offline" : p.provider}`;
   } else {
     label.textContent = "No project selected";
   }
