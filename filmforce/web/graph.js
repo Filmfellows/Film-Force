@@ -15,10 +15,10 @@ const NODE_COLORS = {
 };
 
 const ORBIT_RADII = {
-  scene: 122,
-  location: 204,
-  character: 268,
-  sfx: 292,
+  scene: 120,
+  location: 196,
+  character: 256,
+  sfx: 300,
 };
 
 function lightClass(tod) {
@@ -226,19 +226,21 @@ export function buildProjectGraph(project) {
     });
   });
 
-  // Evenly distribute nodes within each orbital ring sorted by average linked scene angle
-  for (const kind of ["location", "character", "sfx"]) {
+  // Evenly distribute every ring cleanly across the full 360° circle (sorted by linked scene angle)
+  for (const kind of ["scene", "location", "character", "sfx"]) {
     const group = nodes.filter((n) => n.kind === kind);
     if (!group.length) continue;
-    group.sort((a, b) => {
-      const sa = angleSums.get(a.id) || { sx: 1, sy: 0 };
-      const sb = angleSums.get(b.id) || { sx: 1, sy: 0 };
-      return Math.atan2(sa.sy, sa.sx) - Math.atan2(sb.sy, sb.sx);
-    });
-    const phase = kind === "location" ? 0.2 : kind === "character" ? -0.35 : 0.12;
+    if (kind !== "scene") {
+      group.sort((a, b) => {
+        const sa = angleSums.get(a.id) || { sx: 1, sy: 0 };
+        const sb = angleSums.get(b.id) || { sx: 1, sy: 0 };
+        return Math.atan2(sa.sy, sa.sx) - Math.atan2(sb.sy, sb.sx);
+      });
+    }
+    const phase = kind === "scene" ? -Math.PI / 2 : kind === "location" ? -Math.PI / 2 + 0.35 : kind === "character" ? -Math.PI / 2 + 0.1 : -Math.PI / 2 - 0.15;
     const rad = ORBIT_RADII[kind];
     group.forEach((n, i) => {
-      const a = (i / group.length) * Math.PI * 2 - Math.PI / 2 + phase;
+      const a = (i / group.length) * Math.PI * 2 + phase;
       n.x = Math.cos(a) * rad;
       n.y = Math.sin(a) * rad;
     });
@@ -292,8 +294,8 @@ export function mountObsidianGraph(canvas, project, { onSelect, filters = null }
 
   function fitZoom() {
     const minDim = Math.min(state.width, state.height);
-    // Keep outer ring neatly framed on both desktop and mobile screens
-    return Math.max(0.52, Math.min(1.08, minDim / 680));
+    // Keep all 4 concentric rings comfortably visible on desktop and mobile
+    return Math.max(0.48, Math.min(0.95, minDim / 740));
   }
 
   function resize() {
@@ -358,9 +360,9 @@ export function mountObsidianGraph(canvas, project, { onSelect, filters = null }
           dy = (Math.random() - 0.5) * 2;
           dist = Math.max(0.5, Math.hypot(dx, dy));
         }
-        const minGap = a.radius + b.radius + (a.kind === "film" || b.kind === "film" ? 56 : 42);
+        const minGap = a.radius + b.radius + (a.kind === "film" || b.kind === "film" ? 68 : 54);
         if (dist < minGap) {
-          const push = (minGap - dist) * 0.085;
+          const push = (minGap - dist) * 0.095;
           const fx = (dx / dist) * push;
           const fy = (dy / dist) * push;
           if (a.kind !== "film" && state.draggingNode !== a) { a.vx -= fx; a.vy -= fy; }
@@ -369,16 +371,17 @@ export function mountObsidianGraph(canvas, project, { onSelect, filters = null }
       }
     }
 
-    // Gentle attraction along connected edges
+    // Gentle attraction keeps connected nodes loosely coupled without collapsing rings
     for (const e of edges) {
+      if (e.kind === "core") continue;
       const a = nodeById.get(e.source);
       const b = nodeById.get(e.target);
       if (!a || !b || !visible(a) || !visible(b)) continue;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const dist = Math.max(1, Math.hypot(dx, dy));
-      const ideal = e.kind === "core" ? ORBIT_RADII.scene : e.kind === "location" ? 96 : e.kind === "cast" ? 132 : 152;
-      const pull = (dist - ideal) * 0.004;
+      const ideal = e.kind === "location" ? 84 : e.kind === "cast" ? 136 : 180;
+      const pull = (dist - ideal) * 0.0008;
       const fx = (dx / dist) * pull;
       const fy = (dy / dist) * pull;
       if (a.kind !== "film" && state.draggingNode !== a) { a.vx += fx; a.vy += fy; }
